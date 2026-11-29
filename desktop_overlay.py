@@ -65,7 +65,7 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
     effect.set_default_size(effect_width, effect_height)
     effect.stick()
     layers = LayerStack()
-    show_state = {'liveshow': False, 'ticker_ack': None, 'ticker_scroll': TickerScroll(), 'thoughts_scroll': TickerScroll(COMMENTARY_SPEED), 'thoughts_ack': None}
+    show_state = {'liveshow': False, 'ticker_seen': None, 'ticker_ack': None, 'ticker_scroll': TickerScroll(), 'thoughts_scroll': TickerScroll(COMMENTARY_SPEED), 'thoughts_ack': None}
     ascii_state = {'window': None, 'generation': 0, 'stop': None}
 
     def stop_ascii():
@@ -374,6 +374,9 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                 context.set_source_rgba(1, 1, 1, alpha)
                 PangoCairo.show_layout(context, layout)
                 context.restore()
+                if ticker and show_state['ticker_seen'] != layer['ticker_started']:
+                    show_state['ticker_seen'] = layer['ticker_started']
+                    print(json.dumps({'event': 'ticker_shown', 'started': layer['ticker_started']}), flush=True)
                 if ticker and show_state['ticker_ack'] != layer['ticker_started'] and ticker_done:
                     show_state['ticker_ack'] = layer['ticker_started']
                     print(json.dumps({'event': 'ticker_finished', 'started': layer['ticker_started']}), flush=True)

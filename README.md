@@ -5,6 +5,14 @@ YouTube, Twitch, or both.
 
 # Video (For Humans)
 
+Place public videos in `gdo/video/archive_various/`. The folder stays in Git
+but its contents are ignored. Set `video_show_various_folder` to `1` (default:
+`0`) to show the Video Archive link in the left sidebar and enable the listing
+at `/video.archive.html`. The install hook seeds `1` when the configured
+`core.domain` in `config.toml` starts with `mogwai` and no value has been saved.
+The switch is not access control for direct file URLs:
+put only videos intended for public sharing in this folder.
+
 Use video in two render modes: a layered composite sent to a virtual webcam,
 or full-desktop effects for Discord/Slack screen sharing. In screensharing mode,
 optionally send the same overlaid X11 desktop to a virtual camera as well by

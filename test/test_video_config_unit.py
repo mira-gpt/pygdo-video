@@ -9,17 +9,21 @@ class VideoConfigTest(unittest.TestCase):
         geometry = patch.object(module_video, 'monitor_geometry', return_value=(1920, 1080, 1920, 0))
         geometry.start()
         self.addCleanup(geometry.stop)
+        loader = patch('gdo.base.ModuleLoader.ModuleLoader.instance')
+        loader.start().return_value.get_module.return_value = None
+        self.addCleanup(loader.stop)
 
     def test_audio_is_an_optional_friendency(self):
         self.assertIn('audio', module_video().gdo_friendencies())
 
     def test_input_settings(self):
         from gdo.core.GDT_Path import GDT_Path
-        with patch('gdo.ui.WithIcon.t', side_effect=lambda key: key):
+        with patch('gdo.ui.WithIcon.t', side_effect=lambda key: key), \
+             patch('gdo.core.GDT_Permission.GDO_Permission.table'):
             fields = {field._name: field for field in module_video().gdo_module_config()}
         self.assertEqual(set(fields), {'video_mode', 'video_monitor', 'video_gdo_stream_key', 'video_desktop_url', 'video_bg_image_url', 'video_overlay_image_url', 'video_file_url',
                                       'video_webcam_url', 'video_output_device',
-                                  'video_duck_overlay', 'video_mic_overlay', 'video_duck3d_overlay', 'video_duck3d_pythonpath', 'video_output_preview', 'video_preview_w', 'video_preview_h', 'video_live', 'video_stream_sidebar', 'video_timer_frequency', 'video_commentary_log', 'video_thoughts_overlay', 'video_thoughts_audio'})
+                                  'video_duck_overlay', 'video_mic_overlay', 'video_duck3d_overlay', 'video_duck3d_pythonpath', 'video_output_preview', 'video_preview_w', 'video_preview_h', 'video_live', 'video_stream_sidebar', 'video_show_various_folder', 'live_stream_needs_auth', 'live_stream_watch_permission', 'video_timer_frequency', 'video_commentary_log', 'video_thoughts_overlay', 'video_thoughts_audio', 'video_thoughts_translate'})
         self.assertEqual(fields['video_mode'].get_initial(), 'off')
         self.assertEqual(fields['video_monitor'].get_initial(), '2')
         self.assertIsInstance(fields['video_commentary_log'], GDT_Path)

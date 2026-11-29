@@ -128,10 +128,13 @@ class DesktopOverlay:
         for line in process.stdout:
             try:
                 event = json.loads(line)
-                if isinstance(event, dict) and event.get('event') == 'ticker_finished':
+                if isinstance(event, dict) and event.get('event') in ('ticker_shown', 'ticker_finished'):
                     started = event.get('started')
                     if isinstance(started, (float, int)) and not isinstance(started, bool):
-                        MicTicker.finish(started)
+                        if event['event'] == 'ticker_shown':
+                            MicTicker.shown(started)
+                        else:
+                            MicTicker.finish(started)
                 elif isinstance(event, dict) and event.get('event') == 'thoughts_finished':
                     from gdo.video.CommentaryTicker import CommentaryTicker
                     sequence = event.get('sequence')

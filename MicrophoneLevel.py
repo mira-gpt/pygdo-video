@@ -63,8 +63,11 @@ class MicrophoneLevel:
             offset = int((now * 30) % (length + 40)) if length > text_width else 0
         text_draw.text((-offset, 0), label, font=self.font, fill=(255, 255, 255, round(255 * alpha)))
         frame.paste(surface, (left + 4, top + 2), surface)
-        if ticker and ticker_done:
-            MicTicker.finish(ticker_started)
+        if ticker:
+            if ticker_done:
+                MicTicker.finish(ticker_started)
+            else:
+                MicTicker.shown(ticker_started)
         if status == 'on':
             bar_left, bar_right = left + 4, right - 4
             bar_width = max(0, int((bar_right - bar_left) * min(1.0, level * 100)))

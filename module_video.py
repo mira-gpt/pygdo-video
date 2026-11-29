@@ -45,6 +45,14 @@ class module_video(GDO_Module):
         if not GDO_Server.get_by_connector('video'):
             GDO_Server.blank({'serv_name': 'Video', 'serv_connector': 'video'}).insert()
 
+        from gdo.base.Application import Application
+        from gdo.base.GDO_ModuleVal import GDO_ModuleVal
+        if Application.domain().lower().startswith('mogwai'):
+            key = 'video_show_various_folder'
+            saved = GDO_ModuleVal.table().get_by_vals({'mv_module': self.get_id(), 'mv_key': key})
+            if saved is None:
+                await self.save_config_val(key, '1')
+
     def gdo_module_config(self) -> list[GDT]:
         return [
             GDT_Enum('video_mode').choices({
@@ -70,6 +78,7 @@ class module_video(GDO_Module):
             GDT_Height('video_preview_h').not_null().initial('180').min(1).max(8192).tooltip('tt_video_preview_h'),
             GDT_Bool('video_live').not_null().initial('0').tooltip('tt_video_live'),
             GDT_Bool('video_stream_sidebar').not_null().initial('0').tooltip('tt_video_stream_sidebar'),
+            GDT_Bool('video_show_various_folder').not_null().initial('0').tooltip('tt_video_show_various_folder'),
             GDT_Bool('live_stream_needs_auth').not_null().initial('0').tooltip('tt_live_stream_needs_auth'),
             GDT_Permission('live_stream_watch_permission').tooltip('tt_live_stream_watch_permission'),
             GDT_Secret('video_gdo_stream_key').tooltip('tt_video_gdo_stream_key'),
@@ -518,6 +527,8 @@ class module_video(GDO_Module):
         self.add_css('css/pygdo-video.css')
 
     def gdo_init_sidebar(self, page: 'GDT_Page'):
+        if self.get_config_value('video_show_various_folder'):
+            page._left_bar.add_field(GDT_Link().href(self.href('archive')).text('mt_video_archive').icon('tv'))
         if self.get_config_value('video_stream_sidebar'):
             page._left_bar.add_field(
                 GDT_Link().href(self.href('stream')).text('link_video_stream').icon('tv')

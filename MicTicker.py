@@ -9,10 +9,11 @@ class MicTicker:
     _queue = deque()
     _current = None
     _started = 0.0
+    _last_song = None
     MAX_PENDING = 64
 
     @classmethod
-    def enqueue(cls, text, repeats=1):
+    def enqueue(cls, text, repeats=1, *, song=None):
         if not isinstance(text, str) or not text.strip() or len(text) > 300 or any(c in text for c in '\r\n\x00'):
             raise ValueError('Invalid ticker text')
         if not isinstance(repeats, int) or isinstance(repeats, bool) or not 1 <= repeats <= 2:
@@ -20,7 +21,7 @@ class MicTicker:
         with cls._lock:
             if len(cls._queue) + repeats > cls.MAX_PENDING:
                 raise ValueError('Ticker queue is full')
-            cls._queue.extend([text] * repeats)
+            cls._queue.extend([(text, song)] * repeats)
 
     @classmethod
     def snapshot(cls, now=None):
@@ -29,7 +30,24 @@ class MicTicker:
             if cls._current is None and cls._queue:
                 cls._current = cls._queue.popleft()
                 cls._started = now
-            return cls._current or '', cls._started
+            return cls._current[0] if cls._current else '', cls._started
+
+    @classmethod
+    def _remember_song(cls):
+        if cls._current[1] is not None:
+            cls._last_song = cls._current[1]
+
+    @classmethod
+    def shown(cls, started):
+        """Remember music only after a renderer has drawn the matching item."""
+        with cls._lock:
+            if cls._current is not None and started == cls._started:
+                cls._remember_song()
+
+    @classmethod
+    def last_song(cls):
+        with cls._lock:
+            return cls._last_song
 
     @classmethod
     def finish(cls, started):
@@ -37,6 +55,7 @@ class MicTicker:
         with cls._lock:
             if cls._current is None or started != cls._started:
                 return False
+            cls._remember_song()
             cls._current = None
             return True
 
