@@ -530,6 +530,9 @@ class module_video(GDO_Module):
         if self.get_config_value('video_show_various_folder'):
             page._left_bar.add_field(GDT_Link().href(self.href('archive')).text('mt_video_archive').icon('tv'))
         if self.get_config_value('video_stream_sidebar'):
+            from gdo.video.StreamPresence import StreamPresence
+            viewers = StreamPresence.viewer_count()
+            count = f'<span data-video-stream-viewers>{viewers if viewers is not None else "?"}</span>'
             page._left_bar.add_field(
-                GDT_Link().href(self.href('stream')).text('link_video_stream').icon('tv')
+                GDT_Link().href(self.href('stream')).text('link_video_stream_viewers', (count,)).icon('tv')
                 .attr('data-video-stream-status', self.href('stream_status')))

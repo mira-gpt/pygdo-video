@@ -4,13 +4,18 @@ window.gdo.video = {
     },
 };
 
-// The status endpoint exposes only whether the encoder is producing frames.
+// One request refreshes the live indicator and the anonymous viewer count.
 // Keep this independent of viewer authentication and do not start the stream.
 function updateVideoStreamLink() {
     const link = document.querySelector('[data-video-stream-status]');
     if (!link) return;
+    const viewers = link.querySelector('[data-video-stream-viewers]');
     const update = () => fetch(link.dataset.videoStreamStatus, {cache: 'no-store'})
-        .then(response => link.classList.toggle('video-stream-live', response.ok))
+        .then(response => {
+            link.classList.toggle('video-stream-live', response.ok);
+            const count = response.headers.get('X-Stream-Viewers');
+            if (viewers && count !== null) viewers.textContent = count;
+        })
         .catch(() => link.classList.remove('video-stream-live'));
     update();
     setInterval(update, 15000);

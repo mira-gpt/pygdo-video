@@ -47,3 +47,15 @@ class StreamPresence:
                 Cache.RCACHE.set(self.REDIS_COUNT, len(self.viewers), ex=self.COUNT_TTL)
             except RedisError:
                 pass
+
+    @classmethod
+    def viewer_count(cls) -> int | None:
+        from gdo.base.Cache import Cache
+        from redis.exceptions import RedisError
+        if Cache.RCACHE is None:
+            return None
+        try:
+            count = int(Cache.RCACHE.get(cls.REDIS_COUNT))
+            return count if 0 <= count <= cls.MAX_VIEWERS else None
+        except (RedisError, TypeError, ValueError):
+            return None

@@ -28,8 +28,10 @@ class DirectStreamTest(unittest.TestCase):
             playlist = Path(temporary) / 'index.m3u8'
             playlist.write_text('#EXTM3U\n')
             with patch('gdo.video.method.stream_status.active_asset', return_value=playlist), \
-                    patch.object(Application, 'header'), patch.object(Application, 'status') as status:
+                    patch('gdo.video.method.stream_status.StreamPresence.viewer_count', return_value=2), \
+                    patch.object(Application, 'header') as header, patch.object(Application, 'status') as status:
                 self.assertEqual('live', stream_status().gdo_execute().render_txt())
+                header.assert_any_call('X-Stream-Viewers', '2')
                 status.assert_not_called()
                 os.utime(playlist, (time.time() - 30, time.time() - 30))
                 self.assertEqual('offline', stream_status().gdo_execute().render_txt())
