@@ -6,11 +6,16 @@ test('refreshes the livestream label and keeps its live indicator independent', 
     const link = {
         dataset: {videoStreamStatus: '/status'},
         querySelector: () => viewers,
-        classList: {toggle: (_, live) => { link.live = live; }},
+        classList: {
+            toggle: (_, live) => { link.live = live; },
+            remove: () => { link.live = false; },
+        },
     };
     const responses = [
-        {ok: true, headers: {get: () => '4'}},
-        {ok: false, headers: {get: () => '0'}},
+        {ok: true, json: async () => ({status: 'on'}), headers: {get: () => '4'}},
+        {ok: true, json: async () => ({status: 'off'}), headers: {get: () => '0'}},
+        {ok: true, json: async () => ({status: 'on'}), headers: {get: () => '2'}},
+        {ok: false, json: async () => ({status: 'on'}), headers: {get: () => '99'}},
     ];
     let update;
     const handlers = {};
@@ -31,6 +36,11 @@ test('refreshes the livestream label and keeps its live indicator independent', 
         assert.equal(link.live, true);
         await update();
         assert.equal(viewers.textContent, '0');
+        assert.equal(link.live, false);
+        await update();
+        assert.equal(link.live, true);
+        await update();
+        assert.equal(viewers.textContent, '2');
         assert.equal(link.live, false);
 
     } finally {

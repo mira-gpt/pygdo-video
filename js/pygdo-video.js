@@ -11,8 +11,10 @@ function updateVideoStreamLink() {
     if (!link) return;
     const viewers = link.querySelector('[data-video-stream-viewers]');
     const update = () => fetch(link.dataset.videoStreamStatus, {cache: 'no-store'})
-        .then(response => {
-            link.classList.toggle('video-stream-live', response.ok);
+        .then(async response => {
+            if (!response.ok) throw new Error('Stream status request failed');
+            const {status} = await response.json();
+            link.classList.toggle('video-stream-live', status === 'on');
             const count = response.headers.get('X-Stream-Viewers');
             if (viewers && count !== null) viewers.textContent = count;
         })

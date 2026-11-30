@@ -31,13 +31,15 @@ class DirectStreamTest(unittest.TestCase):
             playlist.write_text('#EXTM3U\n')
             with patch('gdo.video.method.stream_status.active_asset', return_value=playlist), \
                     patch('gdo.video.method.stream_status.StreamPresence.viewer_count', return_value=2), \
-                    patch.object(Application, 'header') as header, patch.object(Application, 'status') as status:
-                self.assertEqual('live', stream_status().gdo_execute().render_txt())
+                    patch.object(Application, 'header') as header:
+                response = stream_status().gdo_execute()
+                self.assertEqual('200 OK', response.status)
+                self.assertEqual(b'{"status":"on"}', response.body)
                 header.assert_any_call('X-Stream-Viewers', '2')
-                status.assert_not_called()
                 os.utime(playlist, (time.time() - 30, time.time() - 30))
-                self.assertEqual('offline', stream_status().gdo_execute().render_txt())
-                status.assert_called_with('404 Not Found')
+                response = stream_status().gdo_execute()
+                self.assertEqual('200 OK', response.status)
+                self.assertEqual(b'{"status":"off"}', response.body)
 
     def test_optional_key_requires_basic_auth_and_tls(self):
         encoded = base64.b64encode('viewer:correct'.encode()).decode()
