@@ -23,6 +23,12 @@ class MicrophoneLevelTest(unittest.TestCase):
         self.assertEqual(0, transcript_alpha(111, 100))
         self.assertEqual(1, transcript_alpha(110.5, 105))
 
+    def test_idle_transcription_label_uses_the_active_language(self):
+        from gdo.video.TickerLayout import stt_placeholder
+        self.assertEqual('STT: en', stt_placeholder('en'))
+        self.assertEqual('STT: ko', stt_placeholder('ko'))
+        self.assertEqual('STT: ?', stt_placeholder(None))
+
     def test_zero_warning_cycles_only_after_sustained_valid_zero(self):
         from gdo.video.MicWarning import MicWarning
         warning = MicWarning()

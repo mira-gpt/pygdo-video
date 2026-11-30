@@ -26,7 +26,7 @@ from CRTOff import crt_state
 from TranscriptFade import transcript_alpha
 from MicWarning import MicWarning
 from MicTicker import TickerScroll
-from TickerLayout import ticker_bounds, next_message_x, COMMENTARY_SPEED, commentary_speed
+from TickerLayout import ticker_bounds, next_message_x, COMMENTARY_SPEED, commentary_speed, stt_placeholder
 from AwayScreen import AwayScreen, HEADER
 from XCompositeDesktop import XCompositeDesktop
 from DuckStatus import volume_label
@@ -345,8 +345,8 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                 context.set_font_size(10)
                 state = layer.get('transcription')
                 language = layer.get('language', '')
-                placeholder = f'STT {language}' if language else 'STT ?'
-                label = (layer.get('text') or placeholder) if state == 'on' else {'off': '----', 'starting': 'starting...', 'error': 'STT error'}.get(state, 'STT ?')
+                placeholder = stt_placeholder(language)
+                label = (layer.get('text') or placeholder) if state == 'on' else {'off': '----', 'starting': 'starting...', 'error': 'STT error'}.get(state, stt_placeholder(None))
                 alpha = transcript_alpha(time.monotonic(), layer.get('text_updated', 0)) if state == 'on' and layer.get('text') else 1.0
                 if alpha == 0:
                     label, alpha = placeholder, 1.0

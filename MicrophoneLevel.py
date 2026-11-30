@@ -4,7 +4,7 @@ from PIL import Image, ImageDraw, ImageFont
 from gdo.video.TranscriptFade import transcript_alpha
 from gdo.video.MicWarning import MicWarning, warning_texts
 from gdo.video.MicTicker import MicTicker, TickerScroll
-from gdo.video.TickerLayout import ticker_bounds
+from gdo.video.TickerLayout import stt_placeholder, ticker_bounds
 
 
 class MicrophoneLevel:
@@ -38,8 +38,8 @@ class MicrophoneLevel:
         draw = ImageDraw.Draw(frame)
         draw.rectangle((left, top, right, min(height - 1, top + 24)), fill=(16, 16, 16),
                        outline=(255, 35, 35) if self.liveshow else (220, 220, 220), width=2 if self.liveshow else 1)
-        placeholder = f'STT {language}' if language else 'STT ?'
-        label = (text or placeholder) if transcription == 'on' else {'off': '----', 'starting': 'starting...', 'error': 'STT error'}.get(transcription, 'STT ?')
+        placeholder = stt_placeholder(language)
+        label = (text or placeholder) if transcription == 'on' else {'off': '----', 'starting': 'starting...', 'error': 'STT error'}.get(transcription, stt_placeholder(None))
         alpha = transcript_alpha(time.monotonic(), updated) if transcription == 'on' and text else 1.0
         if alpha == 0:
             label, alpha = placeholder, 1.0
