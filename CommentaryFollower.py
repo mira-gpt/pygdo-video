@@ -13,6 +13,9 @@ from gdo.video.CommentaryTicker import CommentaryTicker
 MAX_LINE = 1024 * 1024
 LIVE_MODES = frozenset(('work', 'show', 'discuss', 'recording'))
 COMMENTARY_SEPARATOR = '␟'
+SPEECH_MARKDOWN_LINK = re.compile(
+    r'(?<![\\!])\[([^\[\]\r\n]+)\]\((?:\\.|[^\\()\r\n]|\((?:\\.|[^\\()\r\n])*\))*\)'
+)
 SPEECH_URL = re.compile(
     r'(?i)(?<![\w@])(?:(?:[a-z][a-z0-9+.-]*://|mailto:)[^\s<>\[\]()]+'
     r'|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}'
@@ -29,7 +32,8 @@ def speech_filter(text, url_phrase, smile_phrase='smile', language='en'):
         url = match.group(0)
         suffix = url[len(url.rstrip('.,!?;:')):]
         return url_phrase + suffix
-    text = SPEECH_BOLD.sub(r'\1', speech_without_code(text))
+    text = SPEECH_MARKDOWN_LINK.sub(r'\1', speech_without_code(text))
+    text = SPEECH_BOLD.sub(r'\1', text)
     text = SPEECH_ITALIC.sub(r'\1', text)
     text = SPEECH_PATH.sub(replace_url, text)
     text = SPEECH_URL.sub(replace_url, text)
