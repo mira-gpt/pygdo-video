@@ -6,6 +6,7 @@ import threading
 import textwrap
 from collections import deque
 
+from gdo.audio.SpeechChunks import speech_without_code
 from gdo.base.Thread import Thread
 from gdo.video.CommentaryTicker import CommentaryTicker
 
@@ -28,7 +29,7 @@ def speech_filter(text, url_phrase, smile_phrase='smile', language='en'):
         url = match.group(0)
         suffix = url[len(url.rstrip('.,!?;:')):]
         return url_phrase + suffix
-    text = SPEECH_BOLD.sub(r'\1', text)
+    text = SPEECH_BOLD.sub(r'\1', speech_without_code(text))
     text = SPEECH_ITALIC.sub(r'\1', text)
     text = SPEECH_PATH.sub(replace_url, text)
     text = SPEECH_URL.sub(replace_url, text)
