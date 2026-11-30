@@ -354,6 +354,9 @@ class module_video(GDO_Module):
             self.cancel_thought_prefetch()
         if worker := getattr(self, '_commentary_follower', None):
             worker.set_mode(mode)
+        # Night is a private agent cue, not a public overlay label.
+        if mode == 'night':
+            mode = 'off'
         self.connector.liveshow(mode == 'show')
         self.connector.live_indicator(mode, self.indicator_name(mode), self.show_title(mode))
 
@@ -389,8 +392,10 @@ class module_video(GDO_Module):
             mira = ModuleLoader.instance().get_module('mira')
         except AttributeError:
             mira = None
-        self.connector.liveshow(mira.cfg_mira_livemode() == 'show' if mira else False)
         mode = mira.cfg_mira_livemode() if mira else 'off'
+        if mode == 'night':
+            mode = 'off'
+        self.connector.liveshow(mode == 'show')
         self.connector.live_indicator(mode, self.indicator_name(mode), self.show_title(mode))
 
     def restore_overlays(self):
