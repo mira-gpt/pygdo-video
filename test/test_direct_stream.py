@@ -1,7 +1,9 @@
 import base64
 import json
 import os
+import re
 import shutil
+import subprocess
 import tempfile
 import time
 import unittest
@@ -221,6 +223,44 @@ class DirectStreamTest(unittest.TestCase):
         self.assertIn('"playing"', result)
         self.assertIn('"heartbeat"', result)
         self.assertIn('"pagehide"', result)
+        self.assertIn('document.querySelector("#gdo-live-stream")', result)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js is required to exercise the player script')
+    def test_presence_recovers_without_a_playing_event(self):
+        from gdo.video.method.stream import stream
+
+        module = MagicMock()
+        module.www_path.return_value = '/hls.js'
+        with patch('gdo.video.method.stream.module_video.instance', return_value=module), \
+             patch('gdo.video.method.stream.href', side_effect=lambda _module, method, *_args: '/' + method):
+            html = stream().render_page().render_html()
+        script = re.search(r'<script>\(\(\) => \{.*?</script>', html, re.S).group()[8:-9]
+        harness = '''
+            const assert = require('node:assert/strict');
+            const actions = [];
+            let tick;
+            const video = {paused: true, ended: false, readyState: 0,
+                addEventListener(){}, canPlayType(){return false;}};
+            const document = {querySelector(selector){
+                assert.equal(selector, '#gdo-live-stream'); return video;
+            }, readyState: 'complete'};
+            const window = {addEventListener(){}};
+            const setInterval = (callback, ms) => {assert.equal(ms, 5000); tick = callback;};
+            const fetch = (url, request) => {
+                assert.equal(url, '/stream_presence');
+                actions.push(request.body.get('action'));
+                return Promise.resolve();
+            };
+        '''
+        checks = '''
+            tick();
+            Object.assign(video, {paused: false, readyState: 4});
+            tick(); tick();
+            video.ended = true;
+            tick(); tick();
+            assert.deepEqual(actions, ['join', 'heartbeat', 'quit']);
+        '''
+        subprocess.run(['node', '-e', harness + script + checks], check=True, timeout=5)
 
     def test_asset_denies_access_before_reading_stream(self):
         from gdo.video.method.stream_asset import stream_asset
