@@ -3,6 +3,7 @@ import shutil
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -11,6 +12,15 @@ from gdo.video.Recording import Recording
 
 
 class RecordingTest(unittest.TestCase):
+    def test_filename_has_timestamp_and_safe_optional_title(self):
+        with patch('gdo.video.Recording.datetime') as clock:
+            clock.now.return_value = datetime(2026, 11, 30, 4, 7, 3)
+            self.assertEqual('20261130_040703_recording.mkv', Recording.filename())
+            self.assertEqual('20261130_040703_Demo_mit_Mira.mkv', Recording.filename('Demo mit Mira'))
+            self.assertEqual('20261130_040703_Über_Mira.mkv', Recording.filename('../Über\\Mira\n'))
+            self.assertEqual('20261130_040703_recording.mkv', Recording.filename('../'))
+            self.assertLessEqual(len(Recording.filename('ä' * 300).encode()), 140)
+
     def test_indicator_alternates_only_while_recording(self):
         self.assertEqual('recording', indicator_text('recording', False, 3))
         self.assertEqual('Mira', indicator_text('recording', False, 3, 'Mira'))
@@ -42,8 +52,9 @@ class RecordingTest(unittest.TestCase):
             with patch.object(recorder, 'pulse_default', side_effect=['speakers', 'microphone']), \
                     patch.object(recorder, 'remux') as remux, \
                     patch('gdo.video.Recording.subprocess.Popen', side_effect=start_process):
-                path = recorder.start(':0.0', None)
+                path = recorder.start(':0.0', None, title='Demo mit Mira')
                 self.assertTrue(path.is_file())
+                self.assertTrue(path.name.endswith('_Demo_mit_Mira.mkv'))
                 self.assertEqual(0o600, path.stat().st_mode & 0o777)
                 self.assertEqual(0o700, path.parent.stat().st_mode & 0o777)
                 with self.assertRaises(RuntimeError):

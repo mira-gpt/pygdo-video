@@ -7,6 +7,7 @@ from gdo.base.Application import Application
 from gdo.base.IPC import IPC
 from gdo.base.Method import Method
 from gdo.core.GDT_Bool import GDT_Bool
+from gdo.core.GDT_RestOfText import GDT_RestOfText
 from gdo.video.module_video import module_video
 
 
@@ -27,13 +28,17 @@ class record(Method):
         return False
 
     def gdo_parameters(self):
-        return [GDT_Bool('enabled').positional()]
+        return [GDT_Bool('enabled').positional(), GDT_RestOfText('title')]
 
     async def gdo_execute(self):
+        enabled = self.param_value('enabled')
+        title = self.param_val('title') if enabled is True else None
         if not is_running_dog_process():
-            enabled = self.param_value('enabled')
             action = 'start' if enabled is True else 'stop' if enabled is False else 'status'
-            args = ('video.ipc_record', [action])
+            arguments = [action]
+            if title:
+                arguments.append(f'--title={title}')
+            args = ('video.ipc_record', arguments)
             if Application.db().is_in_transaction():
                 Application.defer_after_commit(IPC.send_to_dog, *args)
             else:
@@ -41,7 +46,6 @@ class record(Method):
             return self.reply('video_record_queued', (action,))
         module = module_video.instance()
         recorder = module.recorder
-        enabled = self.param_value('enabled')
         try:
             if enabled is True:
                 if not module.connector.is_running():
@@ -55,7 +59,8 @@ class record(Method):
                 if mic_user and output_user and mic_user != output_user:
                     raise ValueError('Microphone and output must use the same audio session')
                 geometry = await asyncio.to_thread(module.monitor_geometry)
-                path = await asyncio.to_thread(recorder.start, module.get_config_val('video_desktop_url'), mic_user or output_user, geometry)
+                path = await asyncio.to_thread(recorder.start, module.get_config_val('video_desktop_url'),
+                                               mic_user or output_user, geometry, title=title)
                 await asyncio.sleep(1)
                 if not recorder.active():
                     await asyncio.to_thread(recorder.stop)

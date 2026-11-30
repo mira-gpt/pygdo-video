@@ -55,7 +55,14 @@ class Recording:
         wrapper = Path(__file__).with_name('recording_encoder.py')
         return audio_session_command(['python3', str(wrapper), *command], session_user)
 
-    def start(self, display, session_user, geometry=None):
+    @staticmethod
+    def filename(title: str | None = None) -> str:
+        safe_title = re.sub(r'[^\w-]+', '_', title or '').strip('_-')
+        safe_title = safe_title.encode('utf-8')[:120].decode('utf-8', errors='ignore').rstrip('_-')
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        return f'{timestamp}_{safe_title or "recording"}.mkv'
+
+    def start(self, display, session_user, geometry=None, *, title: str | None = None):
         with self.lock:
             if self.active():
                 raise RuntimeError('Recording is already running')
@@ -74,8 +81,7 @@ class Recording:
             owner, permissions = status.stdout.strip().split()
             if int(owner) != account.pw_uid or int(permissions, 8) & 0o077:
                 raise RuntimeError('Recording directory must belong to the audio user and be private (mode 700)')
-            name = datetime.now().strftime('%Y%m%d_%H%M%S_recording.mkv')
-            self.path = directory / name
+            self.path = directory / self.filename(title)
             self.session_user = session_user
             reserve = 'import os,sys; fd=os.open(sys.argv[1],os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600); os.close(fd)'
             subprocess.run(audio_session_command(['python3', '-c', reserve, str(self.path)], session_user),

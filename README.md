@@ -38,7 +38,9 @@ nonzero input. It does not start microphone capture; black can also mean the
 meter is unavailable, not necessarily that the microphone is muted.
 
 `$video.record 1` explicitly starts a private local Matroska recording in
-the audio session user's `~/Videos/Mira/`; `$video.record 0` stops and finalizes it, and
+the audio session user's `~/Videos/Mira/`. An optional title, e.g.
+`$video.record 1 Demo mit Mira`, names the file `YYYYMMDD_HHMMSS_Demo_mit_Mira.mkv`.
+Without a title the suffix stays `_recording.mkv`. `$video.record 0` stops and finalizes it, and
 `$video.record` reports status. It currently requires a running screensharing
 overlay. On a successful stop, a separate MP4 is remuxed without re-encoding;
 the original MKV remains private and is retained if conversion fails. It also requires a
