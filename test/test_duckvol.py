@@ -16,7 +16,7 @@ class DuckVolumeTest(unittest.IsolatedAsyncioTestCase):
         audio.save_config_val = AsyncMock()
         with patch('gdo.video.method.duckvol.module_audio.instance', return_value=audio):
             await method.gdo_execute()
-        audio.save_config_val.assert_awaited_once_with('audio_speech_volume', '42')
+        audio.save_config_val.assert_awaited_once_with('audio_speech_volume', '42', force=True)
         method.reply.assert_called_once_with('video_duck_volume_set', ('42',))
         self.assertEqual('vol', method.gdo_trig())
         self.assertEqual('owner', method.gdo_user_permission())

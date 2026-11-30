@@ -16,5 +16,5 @@ class duckvol(Method):
 
     async def gdo_execute(self):
         volume = self.param_val('volume')
-        await module_audio.instance().save_config_val('audio_speech_volume', volume)
+        await module_audio.instance().save_config_val('audio_speech_volume', volume, force=True)
         return self.reply('video_duck_volume_set', (volume,))
