@@ -157,6 +157,12 @@ class CommentaryFollower(Thread):
                 return self.speech_queue.popleft()
             return None
 
+    def flush_speech(self):
+        with self.mode_lock:
+            self.speech_queue.clear()
+            self.translation_queue.clear()
+            self.translation_generation += 1
+
     def announce(self, text):
         """Queue an opted-in announcement through the existing ticker and speech path."""
         with self.mode_lock:

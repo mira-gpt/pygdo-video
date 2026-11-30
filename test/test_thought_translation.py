@@ -65,6 +65,23 @@ class ThoughtTranslationTest(GDOTestCase):
         self.assertEqual('', CommentaryTicker.snapshot()[0])
         self.assertIsNone(self.worker.next_speech())
 
+    async def test_speech_flush_drops_backlog_and_invalidates_in_flight_translation(self):
+        self.video._commentary_follower = self.worker
+        self.worker.announce('Already queued.')
+        self.worker.accept_commentary('In translation.')
+        original, _, generation = self.worker.next_translation()
+        self.worker.accept_commentary('Still queued.')
+
+        await self.video.on_speech_flush()
+
+        self.assertIsNone(self.worker.next_speech())
+        self.assertIsNone(self.worker.next_translation())
+        self.assertFalse(self.worker.publish_translation(original, 'Stale translation.', generation))
+        self.worker.accept_commentary('New speech.')
+        original, _, generation = self.worker.next_translation()
+        self.assertTrue(self.worker.publish_translation(original, 'Fresh translation.', generation))
+        self.assertEqual('Fresh translation.', self.worker.next_speech())
+
     async def test_same_language_avoids_network(self):
         with patch('gdo.translate.GTranslate.GTranslate.translate', new=AsyncMock()) as translate:
             await self.video.translate_thought(self.worker, 'Hello', ('en', 'en'), self.worker.translation_generation)

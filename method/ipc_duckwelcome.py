@@ -17,5 +17,6 @@ class ipc_duckwelcome(Method):
 
     async def gdo_execute(self):
         if Application.IS_DOG:
-            PlaybackTasks.start(module_video.instance().play_welcome(self.param_val('nickname'), self.param_val('lang')))
+            PlaybackTasks.start(module_video.instance().play_welcome(self.param_val('nickname'), self.param_val('lang')),
+                                speech=True)
         return self.empty()

@@ -120,6 +120,7 @@ class module_video(GDO_Module):
         Application.EVENTS.subscribe('audio_speech_start', self.on_speech_start)
         Application.EVENTS.subscribe('audio_speech_end', self.on_speech_end)
         Application.EVENTS.subscribe('audio_speech_envelope', self.on_speech_envelope)
+        Application.EVENTS.subscribe('audio_speech_flush', self.on_speech_flush)
         Application.EVENTS.subscribe('mira_current_song_changed', self.on_current_song_changed)
         Application.EVENTS.subscribe('module_mira_mira_mood_changed', self.on_mira_mood_changed)
         Application.EVENTS.subscribe('module_mira_mira_livemode_changed', self.on_mira_livemode_changed)
@@ -281,6 +282,13 @@ class module_video(GDO_Module):
             task.cancel()
         self._thought_speech_tasks = []
 
+    async def on_speech_flush(self):
+        if worker := getattr(self, '_commentary_follower', None):
+            worker.flush_speech()
+        task = getattr(self, '_thought_translate_task', None)
+        if task and not task.done():
+            task.cancel()
+
     def queue_thought_speech(self, worker, language):
         from gdo.audio.PlaybackTasks import PlaybackTasks
         from gdo.audio.SpeechPlayback import SpeechPlayback
@@ -294,7 +302,7 @@ class module_video(GDO_Module):
         if text := worker.next_speech():
             previous = tasks[-1] if tasks else None
             speech = ipc_say().input('text', text).input('lang', language)
-            tasks.append(PlaybackTasks.start(speech.play_prefetched(previous)))
+            tasks.append(PlaybackTasks.start(speech.play_prefetched(previous), speech=True))
 
     async def on_live_join_welcome(self, user, channel):
         """Greet actual joins only during a live show, with a global cooldown."""
@@ -321,7 +329,7 @@ class module_video(GDO_Module):
             return
         self._last_auto_welcome = now
         from gdo.audio.PlaybackTasks import PlaybackTasks
-        PlaybackTasks.start(self.play_welcome(name, language))
+        PlaybackTasks.start(self.play_welcome(name, language), speech=True)
 
     async def play_welcome(self, nickname, language):
         from gdo.audio.method.ipc_say import ipc_say

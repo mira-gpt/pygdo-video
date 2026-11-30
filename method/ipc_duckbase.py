@@ -21,7 +21,7 @@ class ipc_duckbase(Method):
 
     async def gdo_execute(self):
         if Application.IS_DOG:
-            PlaybackTasks.start(self.play())
+            PlaybackTasks.start(self.play(), speech=self.param_val('payload') != '-')
         return self.empty()
 
     async def play(self):
