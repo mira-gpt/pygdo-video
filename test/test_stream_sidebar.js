@@ -14,8 +14,7 @@ test('refreshes the livestream label and keeps its live indicator independent', 
     ];
     let update;
     const handlers = {};
-    let connects = 0, appends = 0, focuses = 0;
-    global.window = {gdo: {ws: {init: () => { connects++; }}}};
+    global.window = {gdo: {}};
     global.document = {
         readyState: 'loading',
         addEventListener: (event, callback) => { handlers[event] = callback; },
@@ -34,19 +33,6 @@ test('refreshes the livestream label and keeps its live indicator independent', 
         assert.equal(viewers.textContent, '0');
         assert.equal(link.live, false);
 
-        const section = {
-            querySelector: selector => selector === 'template'
-                ? {content: {cloneNode: () => ({})}}
-                : {focus: () => { focuses++; }},
-            appendChild: () => { appends++; },
-        };
-        const button = {hidden: false, closest: () => section};
-        assert.equal(connects, 0);
-        handlers.click({target: {closest: () => button}});
-        handlers.click({target: {closest: () => button}});
-        assert.equal(connects, 1);
-        assert.equal(appends, 1);
-        assert.equal(focuses, 1);
     } finally {
         global.setInterval = setInterval;
     }

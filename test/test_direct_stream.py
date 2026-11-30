@@ -94,16 +94,14 @@ class DirectStreamTest(unittest.TestCase):
                 enabled.return_value = installed
                 self.assertEqual('', method.render_chat())
             enabled.return_value = True
-            method._env_user.is_user.return_value = True
-            method._env_user.is_persisted.return_value = True
-            method._env_user.is_type.return_value = False
-            method._env_user.is_authenticated.return_value = False
-            self.assertIn('video_stream_chat_sign_in', method.render_chat())
-            self.assertNotIn('data-video-open-chat', method.render_chat())
-            method._env_user.is_authenticated.return_value = True
-            markup = method.render_chat()
-            self.assertIn('data-video-open-chat', markup)
-            self.assertIn('<template><div><pre id="ws_log"', markup)
+            with patch('gdo.websocket.module_websocket.module_websocket.instance') as ws:
+                ws.return_value = object()
+                self.assertEqual('', method.render_chat())
+                ws.return_value = MagicMock()
+                embed = ws.return_value.embed_chat
+                embed.return_value.render_html.return_value = '<section data-ws-chat="0--"></section>'
+                self.assertIn('data-ws-chat="0--"', method.render_chat())
+                embed.assert_called_once_with(method._env_user, allow_dog_cmds=False)
             enabled.assert_called_with('websocket')
 
     def test_session_and_permission_guards_compose_with_stream_key(self):
@@ -183,6 +181,28 @@ class DirectStreamTest(unittest.TestCase):
         with patch.object(method, 'err', return_value=None), patch('gdo.video.method.stream.IPC.send_to_dog') as send:
             method.enable_stream()
             send.assert_not_called()
+
+    def test_stream_control_form_and_dj_link_are_collapsed_for_admins_only(self):
+        from gdo.video.method.stream import stream
+        method = stream()
+        method.t = lambda key, args: key
+        method._env_user = MagicMock()
+        config = MagicMock()
+        config.www_path.return_value = '/hls.js'
+        config.get_config_value.return_value = False
+        form = MagicMock()
+        form.render_html.return_value = '<form>Enable stream, Disable stream</form>'
+        with (patch('gdo.video.method.stream.module_video.instance', return_value=config),
+              patch.object(method, 'get_form', return_value=form),
+              patch('gdo.video.method.stream.href', side_effect=lambda _module, name, *_args: '/' + name)):
+            method._env_user.is_admin.return_value = True
+            admin = method.render_page().render_html()
+            self.assertIn('<details><summary>video_stream_settings</summary><form>', admin)
+            self.assertIn('DJ settings</a></p></details>', admin)
+            method._env_user.is_admin.return_value = False
+            viewer = method.render_page().render_html()
+            self.assertNotIn('video_stream_settings', viewer)
+            self.assertNotIn('DJ settings', viewer)
 
     def test_assets_require_active_exact_run_and_safe_name(self):
         with tempfile.TemporaryDirectory() as temporary:

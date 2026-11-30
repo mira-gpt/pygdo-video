@@ -4,17 +4,6 @@ window.gdo.video = {
     },
 };
 
-document.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-video-open-chat]');
-    if (!button || button.hidden || typeof window.gdo.ws?.init !== 'function') return;
-    const section = button.closest('[data-video-stream-chat]');
-    const template = section.querySelector('template');
-    section.appendChild(template.content.cloneNode(true));
-    button.hidden = true;
-    window.gdo.ws.init();
-    section.querySelector('#ws_cmdline').focus();
-});
-
 // One request refreshes the live indicator and the anonymous viewer count.
 // Keep this independent of viewer authentication and do not start the stream.
 function updateVideoStreamLink() {
