@@ -80,6 +80,31 @@ class DirectStreamTest(unittest.TestCase):
         self.assertIsInstance(fields['live_stream_watch_permission'], GDT_Permission)
         self.assertFalse(fields['live_stream_watch_permission']._not_null)
         self.assertEqual('0', fields['live_stream_needs_auth'].get_initial())
+        self.assertEqual('0', fields['video_show_ws_chat'].get_initial())
+
+    def test_stream_chat_is_optional_and_uses_the_existing_session(self):
+        from gdo.video.method.stream import stream
+        method = stream()
+        method.t = lambda key, args: key
+        method._env_user = MagicMock()
+        with (patch('gdo.video.method.stream.module_video.instance') as video,
+              patch('gdo.video.method.stream.module_enabled') as enabled):
+            for configured, installed in ((False, False), (False, True), (True, False)):
+                video.return_value.get_config_value.return_value = configured
+                enabled.return_value = installed
+                self.assertEqual('', method.render_chat())
+            enabled.return_value = True
+            method._env_user.is_user.return_value = True
+            method._env_user.is_persisted.return_value = True
+            method._env_user.is_type.return_value = False
+            method._env_user.is_authenticated.return_value = False
+            self.assertIn('video_stream_chat_sign_in', method.render_chat())
+            self.assertNotIn('data-video-open-chat', method.render_chat())
+            method._env_user.is_authenticated.return_value = True
+            markup = method.render_chat()
+            self.assertIn('data-video-open-chat', markup)
+            self.assertIn('<template><div><pre id="ws_log"', markup)
+            enabled.assert_called_with('websocket')
 
     def test_session_and_permission_guards_compose_with_stream_key(self):
         from gdo.video.StreamAuth import require_stream_access
@@ -213,6 +238,7 @@ class DirectStreamTest(unittest.TestCase):
         from gdo.video.method.stream import stream
         module = MagicMock()
         module.www_path.return_value = '/gdo/video/node_modules/hls.js/dist/hls.min.js'
+        module.get_config_value.return_value = False
         with patch('gdo.video.method.stream.require_stream_access', return_value=True), \
              patch('gdo.video.method.stream.module_video.instance', return_value=module), \
              patch('gdo.video.method.stream.href', side_effect=lambda _module, method, *_args: '/' + method):
@@ -231,6 +257,7 @@ class DirectStreamTest(unittest.TestCase):
 
         module = MagicMock()
         module.www_path.return_value = '/hls.js'
+        module.get_config_value.return_value = False
         with patch('gdo.video.method.stream.module_video.instance', return_value=module), \
              patch('gdo.video.method.stream.href', side_effect=lambda _module, method, *_args: '/' + method):
             html = stream().render_page().render_html()

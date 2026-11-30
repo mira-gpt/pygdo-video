@@ -3,6 +3,7 @@ import json
 import secrets
 
 from gdo.base.IPC import IPC
+from gdo.base.Util import module_enabled
 from gdo.base.util.href import href
 from gdo.form.GDT_CSRF import GDT_CSRF
 from gdo.form.GDT_Submit import GDT_Submit
@@ -71,8 +72,24 @@ class stream(MethodForm):
             'function start(){if(video.canPlayType("application/vnd.apple.mpegurl")){video.src=playlist;}'
             'else if(window.Hls&&Hls.isSupported()){const hls=new Hls();hls.loadSource(playlist);hls.attachMedia(video);}}'
             'if(document.readyState==="complete")start();else window.addEventListener("load",start,{once:true});'
-            '})();</script>')
+            '})();</script>' + self.render_chat())
         if getattr(self, '_env_user', None) and self._env_user.is_admin():
             dj_link = GDT_HTML().html(f'<p><a href="{escape(href("video", "dj"), quote=True)}">DJ settings</a></p>')
             return GDT_Container().vertical().add_fields(player, self.get_form(), dj_link)
         return player
+
+    def render_chat(self):
+        if not module_video.instance().get_config_value('video_show_ws_chat') or not module_enabled('websocket'):
+            return ''
+        from gdo.websocket.connector.Websocket import Websocket
+        if not Websocket.can_chat(getattr(self, '_env_user', None)):
+            return f'<p>{escape(self.t("video_stream_chat_sign_in", ()))}</p>'
+        label = escape(self.t('video_stream_open_chat', ()))
+        message = escape(self.t('video_stream_chat_message', ()))
+        send = escape(self.t('video_stream_chat_send', ()))
+        return (f'<section data-video-stream-chat><button type="button" data-video-open-chat>{label}</button>'
+                '<template><div>'
+                '<pre id="ws_log" role="log" style="max-height:16rem;overflow:auto"></pre>'
+                f'<form><label for="ws_cmdline">{message}</label> '
+                f'<input id="ws_cmdline" type="text" required> <button type="submit">{send}</button>'
+                '</form></div></template></section>')

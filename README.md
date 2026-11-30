@@ -84,6 +84,10 @@ With a key, TLS and forwarding of the HTTP Authorization header to PyGDO are
 required. HTTP Basic credentials remain visible to the server and are not a
 substitute for a strong password and HTTPS.
 
+When the WebSocket module is enabled, set Video's `video_show_ws_chat=1` to
+show **Open chat** for signed-in viewers. Guest accounts need a password.
+The page opens the WebSocket only on click, using the existing browser session.
+
 The built-in web player sends best-effort `gdo_stream_joined` and
 `gdo_stream_quit` events with an anonymous random viewer ID. A quit is sent on
 pause/page close or after a heartbeat timeout; it can be delayed or lost, and
