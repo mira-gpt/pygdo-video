@@ -269,7 +269,7 @@ class VideoConnector:
 
     def live_indicator(self, mode, label=None, title=None):
         from gdo.video.LiveIndicator import LiveIndicator
-        if mode not in ('off', 'work', 'show', 'discuss', 'recording'):
+        if mode not in ('off', 'work', 'show', 'discuss', 'recording', 'movie'):
             raise ValueError('Invalid live mode')
         self.live_mode = mode
         if mode == 'off':

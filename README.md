@@ -211,6 +211,14 @@ whether a stream is broadcasting. `$live off|work|show|discuss` selects
 `mira_livemode`; the old `$live 0|1` forms mean `off|show`. An old
 `mira_quacking` setting remains the fallback until a new mode is saved.
 
+`$live movie` (owner only) marks events `--live=movie`. It
+transcribes the **default desktop output mix** (including other
+audible apps) through the shared local Qwen socket, using the configured speech
+language. Dialogue goes to Mira as labelled movie captions, not chat commands.
+The film picture stays unfiltered; no running video compositor is needed. No mic,
+recording, broadcast or new model is started. Switch to `$live off` to stop.
+After a Dog restart, issue `$live movie` again to start capture.
+
 `$live.show <speech-iso> <ticker-iso> <host> [title] [--channel=1]` configures
 show mode. The optional channel flag marks the current channel as live; all
 marked channels use the speech language. The ticker language is a hint, not an

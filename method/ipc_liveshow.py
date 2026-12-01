@@ -24,8 +24,16 @@ class ipc_liveshow(Method):
                 if mode not in GDT_MiraLiveMode.MODES:
                     raise ValueError('Invalid live mode')
                 enabled = mode == 'show'
-                previous = mira.cfg_mira_livemode() == 'show'
+                previous_mode = mira.cfg_mira_livemode()
+                previous = previous_mode == 'show'
+                if previous_mode == 'movie' and mode != 'movie':
+                    from gdo.video.module_video import module_video
+                    await module_video.instance().stop_movie()
                 await mira.save_config_val('mira_livemode', mode, force=True)
+                if mode == 'movie':
+                    from gdo.video.module_video import module_video
+                    module_video.instance().start_movie()
+                    return self.empty()
                 if mode in ('recording', 'night'):
                     # Context only: do not change capture, layers or broadcast notices.
                     return self.empty()

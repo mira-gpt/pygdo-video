@@ -64,15 +64,15 @@ class LiveShowTest(unittest.IsolatedAsyncioTestCase):
         db = MagicMock()
         db.is_in_transaction.return_value = False
         with patch.object(Application, 'db', return_value=db), patch('gdo.video.method.liveshow.IPC.send_to_dog') as send:
-            for mode in ('off', 'work', 'show', 'discuss', 'recording', 'night', '1'):
+            for mode in ('off', 'work', 'show', 'discuss', 'movie', 'recording', 'night', '1'):
                 method.param_val = MagicMock(return_value=mode)
                 method.gdo_execute()
-            self.assertEqual(['off', 'work', 'show', 'discuss', 'recording', 'night', 'show'],
+            self.assertEqual(['off', 'work', 'show', 'discuss', 'movie', 'recording', 'night', 'show'],
                              [call.args[1][0] for call in send.call_args_list])
             method.param_val = MagicMock(return_value='bad')
             method.gdo_execute()
             method.err.assert_called_once_with('video_liveshow_invalid')
-            self.assertEqual(7, send.call_count)
+            self.assertEqual(8, send.call_count)
 
     async def test_context_only_modes_do_not_toggle_capture_or_announce(self):
         handler = ipc_liveshow()

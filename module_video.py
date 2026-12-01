@@ -349,6 +349,8 @@ class module_video(GDO_Module):
 
     async def on_mira_livemode_changed(self, module, field):
         mode = field.get_val()
+        if mode != 'movie':
+            await self.stop_movie()
         from gdo.video.CommentaryFollower import LIVE_MODES
         if mode not in LIVE_MODES:
             self.cancel_thought_prefetch()
@@ -359,6 +361,29 @@ class module_video(GDO_Module):
             mode = 'off'
         self.connector.liveshow(mode == 'show')
         self.connector.live_indicator(mode, self.indicator_name(mode), self.show_title(mode))
+
+    async def stop_movie(self):
+        if task := getattr(self, '_movie_task', None):
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            self._movie_task = None
+
+    def start_movie(self):
+        from gdo.base.ModuleLoader import ModuleLoader
+        from gdo.video.MovieMode import run_movie
+        if (task := getattr(self, '_movie_task', None)) and not task.done():
+            return
+        audio = ModuleLoader.instance().get_module('audio')
+        if not audio or not audio.is_enabled():
+            raise RuntimeError('Movie mode requires Audio')
+        self._movie_task = asyncio.create_task(run_movie(
+            audio.get_config_val('audio_microphone_session_user'),
+            self.current_mic_language() or 'de'))
+        def finished(task):
+            if not task.cancelled() and (error := task.exception()):
+                from gdo.base.Logger import Logger
+                Logger.warning(f'Movie mode stopped: {error}')
+        self._movie_task.add_done_callback(finished)
 
     async def on_indicator_name_changed(self, module, field):
         self.sync_liveshow()

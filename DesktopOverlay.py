@@ -61,7 +61,7 @@ class DesktopOverlay:
                 self._send_payload({'effect': 'liveshow', 'enabled': self.liveshow_enabled})
 
     def live_indicator(self, mode, label=None, title=None):
-        if mode not in ('off', 'work', 'show', 'discuss', 'recording'):
+        if mode not in ('off', 'work', 'show', 'discuss', 'recording', 'movie'):
             raise ValueError('Invalid live mode')
         self.live_mode = mode
         self.live_label = label
