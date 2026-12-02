@@ -382,6 +382,18 @@ class VideoConnector:
                 raise RuntimeError('Video connector is not running')
             return self.effects.remove('drawing')
 
+    def finger(self, path, color, width):
+        from gdo.video.DrawingProtocol import finger_lines
+        lines = finger_lines(path, color, width)
+        with self.lock:
+            if not self.is_running():
+                raise RuntimeError('Video connector is not running')
+            drawing = self.effects.get('drawing')
+            if drawing is None:
+                drawing = Drawing()
+                self.effects.put('drawing', drawing)
+            drawing.add_lines(lines)
+
     def restart_preview(self):
         if not self.is_running():
             raise RuntimeError('Video compositor is not running')

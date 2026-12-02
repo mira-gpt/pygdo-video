@@ -17,6 +17,7 @@ class MovieTests(unittest.IsolatedAsyncioTestCase):
         stopped = asyncio.Event()
         loop = asyncio.get_running_loop()
         def receive(payload, **options):
+            self.assertEqual('Film dialogue', MovieMode.CommentaryTicker.snapshot()[0])
             self.assertIn('--live=movie', payload)
             self.assertIn('"dialogue": "Film dialogue"', payload)
             loop.call_soon_threadsafe(delivered.set)

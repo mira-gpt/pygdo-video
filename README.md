@@ -314,7 +314,11 @@ when the meter is hidden no border is visible.
   the video worker nor changes its desktop/background input sources. These
   commands queue their work for Dog.
 - `$video.draw <prompt>` clears the drawing layer and sends the prompt to Mira
-  to draw live. Mira adds lines one by one using `$video.stroke x1 y1 x2 y2`;
+  to draw live. Mira paints freehand using, for example,
+  `$video.finger 30,55/35,48/42,45/50,48 --color=#ffcf28 --width=3`.
+  One point makes a dab, up to 64 points form a continuous round stroke.
+  Strokes accumulate on the click-through drawing layer without moving the mouse.
+  Straight lines are also available via `$video.stroke x1 y1 x2 y2`;
   coordinates are percentages (0–100), with optional `--color=#RRGGBB` and
   `--width` as a percentage of the smaller frame dimension. `$video.draw off`
   clears the drawing. Both methods are owner-only and queue work through Dog;

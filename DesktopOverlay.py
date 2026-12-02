@@ -66,7 +66,7 @@ class DesktopOverlay:
         self.live_mode = mode
         self.live_label = label
         self.live_title = title
-        if mode not in ('work', 'show', 'discuss', 'recording'):
+        if mode not in ('work', 'show', 'discuss', 'recording', 'movie'):
             from gdo.video.CommentaryTicker import CommentaryTicker
             CommentaryTicker.clear()
 
@@ -83,7 +83,7 @@ class DesktopOverlay:
                                         'recording': self.recording_active()})
                     if self.thoughts_enabled:
                         from gdo.video.CommentaryTicker import CommentaryTicker
-                        text, sequence = CommentaryTicker.snapshot() if self.live_mode in ('work', 'show', 'discuss', 'recording') else ('', None)
+                        text, sequence = CommentaryTicker.snapshot() if self.live_mode in ('work', 'show', 'discuss', 'recording', 'movie') else ('', None)
                         next_text = CommentaryTicker.peek() if sequence is not None else ''
                         pending = CommentaryTicker.pending_count() if sequence is not None else 0
                         from gdo.video.CodexActivity import CodexActivity
@@ -237,6 +237,14 @@ class DesktopOverlay:
             if not self.is_running():
                 raise RuntimeError('Desktop overlay is not running')
             self._send_payload({'effect': 'drawing', 'clear': True})
+
+    def finger(self, path, color, width):
+        from gdo.video.DrawingProtocol import finger_lines
+        finger_lines(path, color, width)
+        with self.lock:
+            if not self.is_running():
+                raise RuntimeError('Desktop overlay is not running')
+            self._send_payload({'effect': 'drawing', 'finger': [path, color, width]})
 
     def put_effect(self, key, layer, z=None):
         from gdo.video.ImageLayer import ImageLayer

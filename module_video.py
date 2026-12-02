@@ -367,6 +367,8 @@ class module_video(GDO_Module):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
             self._movie_task = None
+            from gdo.video.CommentaryTicker import CommentaryTicker
+            CommentaryTicker.clear()
 
     def start_movie(self):
         from gdo.base.ModuleLoader import ModuleLoader
@@ -376,6 +378,8 @@ class module_video(GDO_Module):
         audio = ModuleLoader.instance().get_module('audio')
         if not audio or not audio.is_enabled():
             raise RuntimeError('Movie mode requires Audio')
+        from gdo.video.CommentaryTicker import CommentaryTicker
+        CommentaryTicker.clear()
         self._movie_task = asyncio.create_task(run_movie(
             audio.get_config_val('audio_microphone_session_user'),
             self.current_mic_language() or 'de'))

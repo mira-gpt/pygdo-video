@@ -19,7 +19,7 @@ gi.require_version('PangoCairo', '1.0')
 gi.require_version('GdkX11', '3.0')
 from gi.repository import Gdk, GdkPixbuf, GdkX11, GLib, Gtk, Pango, PangoCairo
 from LayerStack import LayerStack, PERSISTENT_LAYERS
-from DrawingProtocol import validate_line
+from DrawingProtocol import MAX_LINES, finger_lines, validate_line
 from MediaTransition import media_transition
 from LiveIndicator import indicator_text
 from CRTOff import crt_state
@@ -386,12 +386,15 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                     context.fill()
                 continue
             if key == 'drawing':
+                context.save()
+                context.set_line_cap(cairo.LINE_CAP_ROUND)
                 for x1, y1, x2, y2, color, stroke_width in layer['lines']:
                     context.set_source_rgb(*(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)))
                     context.set_line_width(max(1, stroke_width * 360 / 100))
                     context.move_to(x1 * 640 / 100, y1 * 360 / 100)
                     context.line_to(x2 * 640 / 100, y2 * 360 / 100)
                     context.stroke()
+                context.restore()
                 continue
             if key == 'image':
                 context.save()
@@ -500,10 +503,11 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                     if request.get('clear') is True:
                         layers.remove('drawing')
                     else:
-                        line = validate_line(*request['line'])
+                        lines = (finger_lines(*request['finger']) if 'finger' in request
+                                 else [validate_line(*request['line'])])
                         drawing = layers.get('drawing') or {'lines': []}
-                        if len(drawing['lines']) < 2000:
-                            drawing['lines'].append(line)
+                        if len(drawing['lines']) + len(lines) <= MAX_LINES:
+                            drawing['lines'].extend(lines)
                             layers.put('drawing', drawing)
                 elif request.get('effect') == 'liveshow' and isinstance(request.get('enabled'), bool):
                     show_state['liveshow'] = request['enabled']

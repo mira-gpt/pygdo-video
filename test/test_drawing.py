@@ -5,7 +5,9 @@ from PIL import Image
 from gdo.base.Application import Application
 from gdo.base.Render import Mode
 from gdo.video.Drawing import Drawing
-from gdo.video.DrawingProtocol import validate_line
+from gdo.video.DrawingProtocol import finger_lines, validate_line
+from gdo.video.DesktopOverlay import DesktopOverlay
+from gdo.video.VideoConnector import VideoConnector
 from gdo.video.StarWarsIPC import encode_text
 from gdo.video.method.draw import draw
 from gdo.video.method.ipc_draw import ipc_draw
@@ -43,6 +45,34 @@ class DrawingTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(Application, 'db', return_value=db), patch('gdo.video.method.draw.IPC.send_to_dog') as send:
             self.assertEqual(request.gdo_execute(), 'queued')
         self.assertEqual(send.call_args.args[0], 'video.ipc_draw')
+
+    def test_round_dab_and_connected_path(self):
+        drawing = Drawing()
+        drawing.add_lines(finger_lines('50,50', '#ffcc00', 10))
+        drawing.add_lines(finger_lines('0,0/10,0/10,10', '#ff0000', 2))
+        frame = Image.new('RGB', (101, 101))
+        drawing.draw(frame)
+        self.assertEqual(frame.getpixel((50, 46)), (255, 204, 0))
+        self.assertEqual(frame.getpixel((45, 45)), (0, 0, 0))
+        self.assertEqual(frame.getpixel((10, 5)), (255, 0, 0))
+        drawing.MAX_LINES = 4
+        with self.assertRaises(ValueError):
+            drawing.add_lines(finger_lines('0,0/1,1/2,2', '#ffffff', 1))
+        self.assertEqual(len(drawing.lines), 3)
+
+    def test_finger_backends_and_validation(self):
+        args = ('1,2/4,5/7,8', '#ff9900', 3)
+        overlay = MagicMock()
+        DesktopOverlay.finger(overlay, *args)
+        overlay._send_payload.assert_called_once_with({'effect': 'drawing', 'finger': list(args)})
+        mixer = VideoConnector()
+        with patch.object(mixer, 'is_running', return_value=True):
+            mixer.finger(*args)
+        self.assertEqual(mixer.effects.get('drawing').lines, finger_lines(*args))
+        for path in ('', '1', '1,2/nan,1', '/'.join(['1,1']*65)):
+            with self.assertRaises(ValueError):
+                DesktopOverlay.finger(overlay, path, '#ffffff', 1)
+        overlay._send_payload.assert_called_once()
 
     async def test_dog_clears_and_relays_prompt_without_interrupting(self):
         handler = ipc_draw()

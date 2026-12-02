@@ -103,7 +103,8 @@ class CommentaryFollower(Thread):
         with self.mode_lock:
             self.mode = mode
             if mode not in LIVE_MODES:
-                CommentaryTicker.clear()
+                if mode != 'movie':
+                    CommentaryTicker.clear()
                 self.speech_queue.clear()
                 self.translation_queue.clear()
                 self.translation_generation += 1
