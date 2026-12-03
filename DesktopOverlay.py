@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import subprocess
+from gdo.base.process_label import labeled_command
 import threading
 import time
 
@@ -113,9 +114,11 @@ class DesktopOverlay:
             if self.is_running():
                 raise RuntimeError('Desktop overlay is already running')
             script = os.path.join(os.path.dirname(__file__), 'desktop_overlay.py')
-            self.process = subprocess.Popen(['/usr/bin/python3', script, image,
+            command = labeled_command(['/usr/bin/python3', script, image,
                                              'screensharing' if self.screensharing else 'overlay',
-                                             self.window_suffix, *([str(x) for x in self.geometry] if self.geometry else [])], stdin=subprocess.PIPE,
+                                             self.window_suffix, *([str(x) for x in self.geometry] if self.geometry else [])],
+                                      'dog-overlay', 'desktop-screen-overlay')
+            self.process = subprocess.Popen(command, stdin=subprocess.PIPE,
                                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             threading.Thread(target=self._read_overlay_events, args=(self.process,), daemon=True,
                              name='video-desktop-events').start()
@@ -552,7 +555,7 @@ class DesktopOverlay:
                 base_uri = 'https://' + parsed.netloc + '/'
         args.extend((base_uri, '1' if autoplay else '0'))
         with self.lock:
-            self.web_media = subprocess.Popen(args,
+            self.web_media = subprocess.Popen(labeled_command(args, 'dog-web-media', 'desktop-overlay-web-media'),
                                               stdin=subprocess.DEVNULL)
 
     def status(self):

@@ -5,6 +5,7 @@ import shutil
 import sys
 import threading
 from pathlib import Path
+from gdo.base.process_label import labeled_command
 
 
 class YouTubeSender:
@@ -40,7 +41,8 @@ class YouTubeSender:
                 raise RuntimeError('YouTube sender is already running')
             if not self.script.is_file():
                 raise RuntimeError('Local HLS sender script is missing')
-            self.process = subprocess.Popen([sys.executable, str(self.script)],
+            self.process = subprocess.Popen(labeled_command([sys.executable, str(self.script)],
+                                                            'dog-yt-upload', 'youtube-hls-uploader'),
                                             stdin=subprocess.DEVNULL,
                                             stdout=subprocess.DEVNULL,
                                             stderr=subprocess.DEVNULL)

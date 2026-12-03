@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from PIL import Image
+from gdo.base.process_label import labeled_command
 
 
 class Duck3DSource:
@@ -24,7 +25,8 @@ class Duck3DSource:
             env = dict(os.environ if env is None else env)
             env['PYTHONPATH'] = pythonpath + os.pathsep + env.get('PYTHONPATH', '')
         self.process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).with_name('Duck3DWorker.py'))],
+            labeled_command([sys.executable, str(Path(__file__).with_name('Duck3DWorker.py'))],
+                            'dog-duck-3d', 'duck-3d-renderer'),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             env=env, bufsize=0)
         self.reader = threading.Thread(target=self._read_frames, daemon=True, name='duck-3d-frames')

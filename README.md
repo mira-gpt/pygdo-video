@@ -56,9 +56,20 @@ Starting a recording does not start YouTube or a virtual camera. Review the
 screen and obtain participant consent before recording. A crash or forced stop
 may leave an incomplete file; use VLC to check the saved recording.
 
+On Linux, newly started media helpers have short role names in `top` and
+`ps -eo pid,comm,pcpu`, for example `dog-screen-rec` (recording),
+`dog-live-hls` (direct stream), `dog-ascii-video` (ASCII conversion) and
+`dog-duck-beat` (music monitor). `ps` with the `args` column shows the longer
+role even if the kernel name falls back; don't share whole command lines,
+which may include private paths or URLs. To label another helper, wrap the
+final executable with `labeled_command(command, short, role)` before applying
+any desktop-session wrapper. Keep labels fixed and free of user data.
+
 `video.stream` is a small, explicitly started direct-viewer demo. One encoder
 captures the configured screensharing desktop, its system-output monitor and
-the microphone; viewers share an HLS playlist and segments. It is intended for
+the microphone; viewers share one-second HLS segments in an eight-segment
+playlist. The hls.js player targets three segments behind live and catches up
+if it falls far behind; native HLS and VLC use their own buffering. It is intended for
 only one or two viewers, not a scalable streaming service. Start and stop are
 owner-only; opening a viewer never starts capture. The capture includes private
 windows and audio: obtain participant consent and check the screen first.

@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 import subprocess
+from gdo.base.process_label import labeled_command
 from pathlib import Path
 
 from gdo.base.Application import Application
@@ -19,8 +20,9 @@ def capture_screenshot(display, destination, geometry=None):
     if not re.fullmatch(r':[0-9]+(?:\.[0-9]+)?', display or ''):
         raise ValueError('Configure a local X11 display first')
     result = subprocess.run(
-        ['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-f', 'x11grab',
-         *capture_input(display, geometry), '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1'],
+        labeled_command(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-f', 'x11grab',
+                         *capture_input(display, geometry), '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', 'pipe:1'],
+                        'dog-screenshot', 'desktop-screenshot'),
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, check=True)
     if not result.stdout.startswith(b'\x89PNG\r\n\x1a\n'):
         raise ValueError('Screenshot capture did not return a PNG')

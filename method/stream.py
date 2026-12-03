@@ -70,7 +70,9 @@ class stream(MethodForm):
             'video.addEventListener("ended",leave);window.addEventListener("pagehide",leave);'
             'setInterval(updatePresence,5000);'
             'function start(){if(video.canPlayType("application/vnd.apple.mpegurl")){video.src=playlist;}'
-            'else if(window.Hls&&Hls.isSupported()){const hls=new Hls();hls.loadSource(playlist);hls.attachMedia(video);}}'
+            'else if(window.Hls&&Hls.isSupported()){'
+            'const hls=new Hls({liveSyncDurationCount:3,liveMaxLatencyDurationCount:6,maxLiveSyncPlaybackRate:1.1});'
+            'hls.loadSource(playlist);hls.attachMedia(video);}}'
             'if(document.readyState==="complete")start();else window.addEventListener("load",start,{once:true});'
             '})();</script>' + self.render_chat())
         if getattr(self, '_env_user', None) and self._env_user.is_admin():

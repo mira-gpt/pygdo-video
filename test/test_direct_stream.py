@@ -155,6 +155,10 @@ class DirectStreamTest(unittest.TestCase):
         self.assertIn('amix=inputs=2', command[command.index('-filter_complex') + 1])
         self.assertEqual('pad=ceil(iw/2)*2:ceil(ih/2)*2', command[command.index('-vf') + 1])
         self.assertEqual('4M', command[command.index('-b:v') + 1])
+        self.assertEqual('1', command[command.index('-hls_time') + 1])
+        self.assertEqual('8', command[command.index('-hls_list_size') + 1])
+        for flag in ('-g', '-keyint_min'):
+            self.assertEqual(command[command.index('-framerate') + 1], command[command.index(flag) + 1])
         self.assertIn('/video.stream_asset.html?_asset=', command)
         self.assertIn('/demo/video.stream_asset.html?_asset=', DirectStream.command(':0', 'speaker', 'mic', Path('/tmp/example'), '/demo/'))
         with self.assertRaises(ValueError):
@@ -294,6 +298,16 @@ class DirectStreamTest(unittest.TestCase):
                 assert.equal(selector, '#gdo-live-stream'); return video;
             }, readyState: 'complete'};
             const window = {addEventListener(){}};
+            const Hls = window.Hls = class {
+                static isSupported(){return true;}
+                constructor({liveSyncDurationCount, liveMaxLatencyDurationCount, maxLiveSyncPlaybackRate}){
+                    assert.equal(liveSyncDurationCount, 3);
+                    assert.equal(liveMaxLatencyDurationCount, 6);
+                    assert.equal(maxLiveSyncPlaybackRate, 1.1);
+                }
+                loadSource(playlist){assert.equal(playlist, '/stream_asset');}
+                attachMedia(media){assert.equal(media, video);}
+            };
             const setInterval = (callback, ms) => {assert.equal(ms, 5000); tick = callback;};
             const fetch = (url, request) => {
                 assert.equal(url, '/stream_presence');
@@ -414,18 +428,15 @@ class DirectStreamSyntheticTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / 'stream'
             manager = DirectStream(root)
+            production_command = DirectStream.command
 
-            def command(_display, _sink, _source, directory, _web_root):
-                return ['ffmpeg', '-hide_banner', '-loglevel', 'error',
-                        '-re', '-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=5',
+            def command(display, sink, source, directory, web_root, geometry):
+                args = production_command(display, sink, source, directory, web_root, geometry)
+                return [*args[:4],
+                        '-re', '-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=10',
                         '-re', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=8000',
                         '-re', '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=8000',
-                        '-filter_complex', '[1:a][2:a]amix=inputs=2[a]', '-map', '0:v:0', '-map', '[a]',
-                        '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '5', '-c:a', 'aac',
-                        '-f', 'hls', '-hls_time', '1', '-hls_list_size', '3',
-                        '-hls_flags', 'delete_segments+temp_file',
-                        '-hls_base_url', '/video.stream_asset.html?_asset=',
-                        '-hls_segment_filename', str(directory / 'segment_%08d.ts'), str(directory / 'index.m3u8')]
+                        *args[args.index('-filter_complex'):]]
 
             with patch.object(Recording, 'pulse_default', return_value='synthetic'), \
                  patch.object(DirectStream, 'command', side_effect=command), \
@@ -441,6 +452,9 @@ class DirectStreamSyntheticTest(unittest.TestCase):
                         time.sleep(.1)
                     self.assertIsNotNone(playlist)
                     contents = playlist.read_text()
+                    self.assertIn('#EXT-X-TARGETDURATION:1\n', contents)
+                    self.assertIn('#EXTINF:1.000000,', contents)
+                    self.assertIn('#EXT-X-INDEPENDENT-SEGMENTS', contents)
                     self.assertIn('/video.stream_asset.html?_asset=segment_', contents)
                     name = next(line.rsplit('=', 1)[1] for line in contents.splitlines() if line.startswith('/video.stream_asset'))
                     self.assertIsNotNone(active_asset(root, name))

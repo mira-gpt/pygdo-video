@@ -4,6 +4,7 @@ import os
 import re
 import stat
 import subprocess
+from gdo.base.process_label import labeled_command
 import threading
 from urllib.parse import unquote, urlsplit
 
@@ -122,7 +123,8 @@ class VideoConnector:
             self.outputs = []
             try:
                 for command in commands:
-                    process = subprocess.Popen(command, stdin=subprocess.PIPE,
+                    names = ('dog-preview', 'video-compositor-preview') if command[0] == 'ffplay' else ('dog-vcam', 'video-compositor-virtual-camera')
+                    process = subprocess.Popen(labeled_command(command, *names), stdin=subprocess.PIPE,
                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     self.outputs.append(process)
                     if command[0] == 'ffplay':
@@ -155,7 +157,8 @@ class VideoConnector:
                         self.stop_event.set()
 
     def _start_capture(self):
-        process = subprocess.Popen(self.desktop_command(self.desktop, self.geometry), stdin=subprocess.DEVNULL,
+        command = labeled_command(self.desktop_command(self.desktop, self.geometry), 'dog-screen-grab', 'video-compositor-desktop-capture')
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
         self.capture = process
         threading.Thread(target=self._capture_frames, args=(process,), daemon=True).start()
@@ -413,7 +416,8 @@ class VideoConnector:
                         old.wait(timeout=2)
                         if old.stdin:
                             old.stdin.close()
-                    self.preview_output = subprocess.Popen(self.preview_command, stdin=subprocess.PIPE,
+                    command = labeled_command(self.preview_command, 'dog-preview', 'video-compositor-preview')
+                    self.preview_output = subprocess.Popen(command, stdin=subprocess.PIPE,
                                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     self.outputs.append(self.preview_output)
                 with self.lock:

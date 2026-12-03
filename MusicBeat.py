@@ -6,6 +6,7 @@ import signal
 import subprocess
 import threading
 import time
+from gdo.base.process_label import labeled_command
 
 
 class OnsetDetector:
@@ -74,9 +75,9 @@ class MusicBeat:
                                   capture_output=True, text=True, check=True, timeout=5).stdout.strip()
             if not sink or '\n' in sink or self.closed.is_set():
                 return
-            command = audio_session_command(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'pulse',
+            command = audio_session_command(labeled_command(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'pulse',
                 '-sample_rate', '16000', '-channels', '1', '-fragment_size', '640', '-i', sink + '.monitor',
-                '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'], self.session_user)
+                '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'], 'dog-duck-beat', 'duck-music-beat-monitor'), self.session_user)
             with self.lock:
                 if self.closed.is_set():
                     return

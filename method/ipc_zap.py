@@ -1,4 +1,5 @@
 import asyncio
+from gdo.base.process_label import labeled_command
 
 from gdo.audio.module_audio import module_audio
 from gdo.audio.PlaybackTasks import PlaybackTasks
@@ -34,9 +35,9 @@ class ipc_zap(Method):
             if not target:
                 raise ValueError('Audio output device is not configured')
             process = await asyncio.create_subprocess_exec(
-                'ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error',
+                *labeled_command(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error',
                 '-re', '-f', 'lavfi', '-i', f'anoisesrc=color=white:amplitude=0.08:duration={duration}',
-                '-f', 'pulse', '-device', target, 'tv-static',
+                '-f', 'pulse', '-device', target, 'tv-static'], 'dog-tv-static', 'video-tv-static-sound'),
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
             if await process.wait():
                 Logger.warning('TV static audio playback failed')

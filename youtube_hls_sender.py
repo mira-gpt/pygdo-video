@@ -40,7 +40,9 @@ def command(directory, prefix, synthetic=False):
                  '-f', 'pulse', '-i', 'alsa_input.usb-SteelSeries_Arctis_Nova_7-00.mono-fallback',
                  '-filter_complex', '[1:a][2:a]amix=inputs=2:duration=longest:normalize=0:weights=0.5 0.5[a]',
                  '-map', '[a]']
-    return [*session, 'ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', *video,
+    helper = Path(__file__).resolve().parents[1] / 'base' / 'process_label.py'
+    return [*session, 'python3', str(helper), 'dog-youtube-hls', 'youtube-hls-encoder',
+            'ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', *video,
             *audio, '-map', '0:v:0', '-c:v', 'libx264', '-preset', 'veryfast',
             '-pix_fmt', 'yuv420p', '-g', '15', '-keyint_min', '15', '-sc_threshold', '0',
             '-flags', '+cgop', '-c:a', 'aac', '-b:a', '128k', '-shortest',

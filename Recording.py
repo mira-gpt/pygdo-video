@@ -8,6 +8,7 @@ import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
+from gdo.base.process_label import labeled_command
 
 def audio_session_command(command, session_user):
     from gdo.audio.session import audio_session_command as session_command
@@ -53,7 +54,7 @@ class Recording:
         command += ['-c:v', 'libx264', '-preset', 'veryfast',
                    '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-f', 'matroska', '-y', str(path)]
         wrapper = Path(__file__).with_name('recording_encoder.py')
-        return audio_session_command(['python3', str(wrapper), *command], session_user)
+        return audio_session_command(['python3', str(wrapper), '--role=recording', *command], session_user)
 
     @staticmethod
     def filename(title: str | None = None) -> str:
@@ -134,7 +135,8 @@ class Recording:
                    'os.unlink(sys.argv[1])')
         cleanup = ['python3', '-c', 'import os,sys; os.unlink(sys.argv[1])', str(temporary)]
         try:
-            subprocess.run(audio_session_command(command, self.session_user), check=True,
+            subprocess.run(audio_session_command(labeled_command(command, 'dog-rec-remux', 'screen-recording-mp4-remux'),
+                                                 self.session_user), check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, umask=0o077)
             subprocess.run(audio_session_command(['python3', '-c', publish, str(temporary), str(target)],
                                                  self.session_user), check=True,

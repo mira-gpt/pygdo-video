@@ -1,5 +1,6 @@
 """Short bundled sounds for the video duck."""
 import asyncio
+from gdo.base.process_label import labeled_command
 from pathlib import Path
 
 from gdo.audio.module_audio import module_audio
@@ -19,10 +20,10 @@ async def play_hah(connector):
         sink = audio.cfg_output_device()
         if not sink:
             raise ValueError('Audio output device is not configured')
-        command = audio_session_command([
+        command = audio_session_command(labeled_command([
             'ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-re',
             '-i', str(HAH_CLIP), '-vn', '-f', 'pulse', '-device', sink, 'duck-hah',
-        ], audio.get_config_val('audio_output_session_user') or None)
+        ], 'dog-duck-hah', 'duck-animation-hah-sound'), audio.get_config_val('audio_output_session_user') or None)
         process = await asyncio.create_subprocess_exec(
             *command, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
         if await process.wait():

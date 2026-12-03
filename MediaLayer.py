@@ -6,6 +6,7 @@ import tempfile
 import threading
 
 from PIL import Image, UnidentifiedImageError
+from gdo.base.process_label import labeled_command
 from gdo.video.ImageLayer import ImageLayer
 
 
@@ -29,13 +30,13 @@ class VideoLayer(ImageLayer):
             if self.started:
                 return
             self.started = True
-            self.process = subprocess.Popen([
+            self.process = subprocess.Popen(labeled_command([
                 'ffmpeg', '-nostdin', '-loglevel', 'error', '-re',
                 '-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mov,matroska,webm,avi,gif',
                 '-stream_loop', '-1', '-i', self.path, '-an', '-vf',
                 'fps=10,scale=320:180:force_original_aspect_ratio=decrease,format=rgba,'
                 'pad=320:180:(ow-iw)/2:(oh-ih)/2:color=black@0',
-                '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'],
+                '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'], 'dog-media-layer', 'video-overlay-media-layer'),
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             self.thread = threading.Thread(target=self._read, daemon=True, name='video-media-decoder')
             self.thread.start()
@@ -122,10 +123,10 @@ def load_media(url, **kwargs):
         with tempfile.NamedTemporaryFile(prefix='pygdo-video-', suffix='.bin', delete=False) as file:
             path = file.name
             file.write(data)
-        probe = subprocess.run(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe',
+        probe = subprocess.run(labeled_command(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe',
                                 '-format_whitelist', 'mov,matroska,webm,avi,gif',
                                 '-select_streams', 'v:0', '-show_entries', 'stream=codec_type',
-                                '-of', 'csv=p=0', path], capture_output=True, timeout=10)
+                                '-of', 'csv=p=0', path], 'dog-media-probe', 'video-overlay-media-probe'), capture_output=True, timeout=10)
         if probe.returncode or b'video' not in probe.stdout:
             raise ValueError('Unsupported or invalid video')
         layer = VideoLayer(path, **kwargs)

@@ -12,6 +12,9 @@ from gdo.video.Recording import Recording, audio_session_command
 
 RUN_NAME = re.compile(r'run-[a-zA-Z0-9_-]+\Z')
 ASSET_NAME = re.compile(r'(?:index\.m3u8|segment_\d{8}\.ts)\Z')
+CAPTURE_FPS = 10
+SEGMENT_SECONDS = 1
+PLAYLIST_SEGMENTS = 8
 
 
 def process_start(pid):
@@ -64,14 +67,16 @@ class DirectStream:
             raise ValueError('Configure a local X11 display first')
         if not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)*', web_root or ''):
             raise ValueError('Invalid web root for direct stream')
+        gop = str(CAPTURE_FPS * SEGMENT_SECONDS)
         return ['ffmpeg', '-hide_banner', '-loglevel', 'error',
-                '-f', 'x11grab', '-framerate', '10', *capture_input(display, geometry),
+                '-f', 'x11grab', '-framerate', str(CAPTURE_FPS), *capture_input(display, geometry),
                 '-f', 'pulse', '-i', sink + '.monitor', '-f', 'pulse', '-i', source,
                 '-filter_complex', '[1:a][2:a]amix=inputs=2:duration=longest:normalize=0:weights=0.5 0.5[a]',
                 '-map', '0:v:0', '-map', '[a]', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2',
                 '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p',
-                '-g', '20', '-keyint_min', '20', '-sc_threshold', '0', '-b:v', '4M',
-                '-c:a', 'aac', '-b:a', '96k', '-f', 'hls', '-hls_time', '2', '-hls_list_size', '5',
+                '-g', gop, '-keyint_min', gop, '-sc_threshold', '0', '-b:v', '4M',
+                '-c:a', 'aac', '-b:a', '96k', '-f', 'hls', '-hls_time', str(SEGMENT_SECONDS),
+                '-hls_list_size', str(PLAYLIST_SEGMENTS),
                 '-hls_flags', 'delete_segments+temp_file+independent_segments',
                 '-hls_base_url', web_root + 'video.stream_asset.html?_asset=',
                 '-hls_segment_filename', str(directory / 'segment_%08d.ts'), str(directory / 'index.m3u8')]
@@ -91,7 +96,7 @@ class DirectStream:
             wrapper = Path(__file__).with_name('recording_encoder.py')
             try:
                 command = self.command(display, sink, source, self.directory, self.web_root, geometry)
-                self.process = subprocess.Popen(audio_session_command(['python3', str(wrapper), *command], session_user),
+                self.process = subprocess.Popen(audio_session_command(['python3', str(wrapper), '--role=live', *command], session_user),
                                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                                 stderr=subprocess.DEVNULL, umask=0o027)
                 start = process_start(self.process.pid)

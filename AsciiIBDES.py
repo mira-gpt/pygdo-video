@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
+from gdo.base.process_label import labeled_command
 
 WIDTH, HEIGHT, FPS, MAX_SECONDS = 80, 45, 1, 14400
 CHARS = b' .:-=+*#%@'
@@ -21,16 +22,16 @@ def encode_video(source, destination):
     if os.path.lexists(destination):
         raise FileExistsError('Output already exists')
     probe = subprocess.run(
-        ['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-show_entries', 'format=duration',
-         '-of', 'default=noprint_wrappers=1:nokey=1', str(source)],
+        labeled_command(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-show_entries', 'format=duration',
+                         '-of', 'default=noprint_wrappers=1:nokey=1', str(source)], 'dog-ascii-probe', 'ascii-art-video-probe'),
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=30)
     duration = float(probe.stdout.strip())
     if not 0 < duration <= MAX_SECONDS:
         raise ValueError(f'Video duration must be between 0 and {MAX_SECONDS} seconds')
     result = subprocess.run(
-        ['ffmpeg', '-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-i', str(source), '-map', '0:v:0',
-         '-vf', f'fps={FPS},scale={WIDTH}:{HEIGHT}', '-pix_fmt', 'gray',
-         '-f', 'rawvideo', 'pipe:1'],
+        labeled_command(['ffmpeg', '-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-i', str(source), '-map', '0:v:0',
+                         '-vf', f'fps={FPS},scale={WIDTH}:{HEIGHT}', '-pix_fmt', 'gray',
+                         '-f', 'rawvideo', 'pipe:1'], 'dog-ascii-video', 'ascii-art-video-encoder'),
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=900)
     data = result.stdout
     size = WIDTH * HEIGHT
