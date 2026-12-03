@@ -36,7 +36,9 @@ class ipc_media(Method):
                     await asyncio.to_thread(module_video.instance().connector.show_web_media,
                                             self.param_val('url'), autoplay=autoplay, **kwargs)
                     return self.empty()
-                layer = await asyncio.to_thread(load_media, self.param_val('url'), **kwargs)
+                layer = await asyncio.to_thread(load_media, self.param_val('url'),
+                                                temp_directory=lambda: module_video.instance().temp_media_dir('video'),
+                                                **kwargs)
                 try:
                     from gdo.video.MediaLayer import VideoLayer
                     if isinstance(layer, VideoLayer) and not autoplay:

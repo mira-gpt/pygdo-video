@@ -57,8 +57,11 @@ class MediaLayerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'video.mp4'
             self.make_video(path)
-            layer = load_media(path.as_uri())
+            staging = Path(directory) / 'staging'
+            staging.mkdir()
+            layer = load_media(path.as_uri(), temp_directory=lambda: staging)
             self.assertIsInstance(layer, VideoLayer)
+            self.assertEqual(staging, Path(layer.path).parent)
             worker = VideoConnector()
             worker.worker = MagicMock()
             worker.worker.is_alive.return_value = True

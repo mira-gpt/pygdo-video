@@ -105,7 +105,7 @@ class VideoLayer(ImageLayer):
             return self.image.copy(), self.generation, self.finished
 
 
-def load_media(url, **kwargs):
+def load_media(url, *, temp_directory=None, **kwargs):
     data = ImageLayer.read_url(url, VideoLayer.MAX_BYTES)
     try:
         with Image.open(io.BytesIO(data)) as image:
@@ -120,7 +120,8 @@ def load_media(url, **kwargs):
         pass
     path = None
     try:
-        with tempfile.NamedTemporaryFile(prefix='pygdo-video-', suffix='.bin', delete=False) as file:
+        directory = temp_directory() if temp_directory else None
+        with tempfile.NamedTemporaryFile(prefix='pygdo-video-', suffix='.bin', dir=directory, delete=False) as file:
             path = file.name
             file.write(data)
         probe = subprocess.run(labeled_command(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe',

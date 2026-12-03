@@ -5,6 +5,8 @@ import asyncio
 import re
 import time
 import random
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal
 
 from gdo.base.GDO_Module import GDO_Module
 from gdo.base.GDO import GDO
@@ -24,8 +26,6 @@ from gdo.video.DesktopOverlay import DesktopOverlay
 from gdo.core.Connector import Connector
 from gdo.core.GDO_Server import GDO_Server
 from gdo.video.connector.Video import Video
-
-from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from gdo.ui.GDT_Page import GDT_Page
@@ -85,10 +85,18 @@ class module_video(GDO_Module):
             GDT_Secret('video_gdo_stream_key').tooltip('tt_video_gdo_stream_key'),
             GDT_Duration('video_timer_frequency').not_null().min(10).initial('5m').tooltip('tt_video_timer_frequency'),
             GDT_Path('video_commentary_log').maxlen(2048).tooltip('tt_video_commentary_log'),
+            GDT_Path('video_temp_folder').existing_dir().initial('~/').tooltip('tt_video_temp_folder'),
             GDT_Bool('video_thoughts_overlay').not_null().initial('0').tooltip('tt_video_thoughts_overlay'),
             GDT_Bool('video_thoughts_audio').not_null().initial('0').tooltip('tt_video_thoughts_audio'),
             GDT_Bool('video_thoughts_translate').not_null().initial('0').tooltip('tt_video_thoughts_translate'),
         ]
+
+    def temp_media_dir(self, kind: Literal['image', 'video']) -> Path:
+        from gdo.base.Application import Application
+        root = Path(Application.file_path(os.path.expanduser(self.get_config_val('video_temp_folder') or '~/')))
+        directory = root / kind
+        directory.mkdir(mode=0o700, exist_ok=True)
+        return directory
 
     def gdo_user_config(self) -> list[GDT]:
         return []

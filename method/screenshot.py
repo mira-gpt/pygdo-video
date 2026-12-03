@@ -3,7 +3,9 @@ import asyncio
 import os
 import re
 import secrets
+import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 from gdo.base.process_label import labeled_command
 from pathlib import Path
 
@@ -32,6 +34,16 @@ def capture_screenshot(display, destination, geometry=None):
         output.write(result.stdout)
     os.chmod(path, 0o644)
     return path.name
+
+
+def capture_public_screenshot(display, staging, destination, geometry=None):
+    with TemporaryDirectory(prefix='cheese-', dir=staging) as directory:
+        name = capture_screenshot(display, directory, geometry)
+        target = destination / name
+        with (Path(directory) / name).open('rb') as source, target.open('xb') as output:
+            shutil.copyfileobj(source, output)
+        target.chmod(0o644)
+        return name
 
 
 class screenshot(Method):
@@ -67,7 +79,8 @@ class screenshot(Method):
             display = module.get_config_val('video_desktop_url')
             geometry = await asyncio.to_thread(module.monitor_geometry)
             destination = Path(Application.file_path('gdo/mira/public'))
-            name = await asyncio.to_thread(capture_screenshot, display, destination, geometry)
+            staging = await asyncio.to_thread(module.temp_media_dir, 'image')
+            name = await asyncio.to_thread(capture_public_screenshot, display, staging, destination, geometry)
             scheme = 'https' if str(Application.config('core.force_tls', '0')).lower() in ('1', 'true', 'https') else 'http'
             root = Application.web_root().strip('/')
             prefix = f'/{root}' if root else ''

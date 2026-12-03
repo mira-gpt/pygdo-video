@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from gdo.base.Application import Application
 from gdo.base.Render import Mode
-from gdo.video.method.screenshot import capture_screenshot, screenshot
+from gdo.video.method.screenshot import capture_public_screenshot, capture_screenshot, screenshot
 
 
 class ScreenshotTest(unittest.IsolatedAsyncioTestCase):
@@ -31,6 +31,14 @@ class ScreenshotTest(unittest.IsolatedAsyncioTestCase):
                 capture_screenshot(':0', directory)
             self.assertEqual([], list(Path(directory).iterdir()))
 
+    def test_published_png_survives_private_stage_cleanup(self):
+        png = b'\x89PNG\r\n\x1a\nexample'
+        with tempfile.TemporaryDirectory() as staging, tempfile.TemporaryDirectory() as public, \
+                patch('gdo.video.method.screenshot.subprocess.run', return_value=MagicMock(stdout=png)):
+            name = capture_public_screenshot(':0.0', staging, Path(public))
+            self.assertEqual(png, (Path(public) / name).read_bytes())
+            self.assertEqual([], list(Path(staging).iterdir()))
+
     async def test_response_only_after_capture(self):
         command = screenshot()
         command.reply = MagicMock(return_value='done')
@@ -38,12 +46,15 @@ class ScreenshotTest(unittest.IsolatedAsyncioTestCase):
         video = MagicMock()
         video.get_config_val.return_value = ':0.0'
         with patch('gdo.video.method.screenshot.module_video.instance', return_value=video), \
-             patch('gdo.video.method.screenshot.capture_screenshot', return_value='cheese-test.png'), \
+             patch('gdo.video.method.screenshot.capture_public_screenshot', return_value='cheese-test.png') as capture, \
              patch.object(Application, 'file_path', return_value='/tmp'), \
              patch.object(Application, 'domain', return_value='example.org'), \
              patch.object(Application, 'web_root', return_value='/'), \
              patch.object(Application, 'config', return_value='1'):
             self.assertEqual('done', await command.gdo_execute())
+        video.temp_media_dir.assert_called_once_with('image')
+        capture.assert_called_once_with(':0.0', video.temp_media_dir.return_value, Path('/tmp'),
+                                        video.monitor_geometry.return_value)
         command.reply.assert_called_once_with('video_screenshot_public', ('https://example.org/gdo/mira/public/cheese-test.png',))
 
     async def test_delay_schedules_capture_without_blocking_dog(self):

@@ -32,6 +32,12 @@ local X11 desktop and publishes a PNG under `gdo/mira/public`, returning its
 URL. The whole desktop may contain passwords or other private information;
 check the screen before using this command. The returned image is public.
 
+`video_temp_folder` is an existing base directory, defaulting to `~/`
+for the account running PyGDO. Temporary screenshots use `image/`;
+temporary overlay clips and integrated Snapvid captures use `video/`.
+The subfolders are created as needed. This does not move published screenshots,
+saved desk recordings, or the live HLS stream directory.
+
 The upper-left live-mode indicator shows `off`, `work`, `show`, `discuss`, or `recording`.
 It is black normally and red when the existing microphone meter reports
 nonzero input. It does not start microphone capture; black can also mean the
