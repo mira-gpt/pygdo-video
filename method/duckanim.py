@@ -45,9 +45,9 @@ class duckanim(Method):
                     output.add_field(GDT_Bold().add_field(item) if name == current else item)
                 return output
             key = raw_key.lower()
-            text = self.param_val('text') or ANIMATIONS[key]['speech']
             base = self.param_value('base')
             base = BASE_DEFAULTS[key] if base is None else base
+            text = self.param_val('text') or (None if key == 'hah' and not base else ANIMATIONS[key]['speech'])
             jingle = ANIMATIONS[key]['jingle']
             if jingle:
                 from gdo.audio.jingles import jingle_path

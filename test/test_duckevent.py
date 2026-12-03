@@ -66,10 +66,21 @@ class DuckEventTest(unittest.IsolatedAsyncioTestCase):
         send.assert_called_once_with('video.ipc_duckevent', ['ouch'])
         self.send_to_mira.assert_not_called()
 
-    def test_hah_queues_default_speech_as_temporary_event(self):
+    def test_hah_queues_temporary_event_without_default_speech(self):
         method = duckanim()
         method.param_value = MagicMock(return_value=None)
         method.param_val = MagicMock(side_effect=lambda key: {'key': 'hah', 'text': None, 'lang': 'en'}[key])
+        method.reply = MagicMock()
+        db = MagicMock()
+        db.is_in_transaction.return_value = False
+        with patch.object(Application, 'db', return_value=db), \
+                patch('gdo.video.method.duckanim.IPC.send_to_dog') as send:
+            method.gdo_execute()
+        send.assert_called_once_with('video.ipc_duckevent', ['hah'])
+
+    def test_hah_with_custom_text_still_uses_speech(self):
+        method = duckanim()
+        method.param_val = MagicMock(side_effect=lambda key: {'key': 'hah', 'text': 'Custom!', 'lang': 'en'}[key])
         method.reply = MagicMock()
         db = MagicMock()
         db.is_in_transaction.return_value = False
@@ -79,7 +90,31 @@ class DuckEventTest(unittest.IsolatedAsyncioTestCase):
             method.gdo_execute()
         name, payload = send.call_args.args
         self.assertEqual('video.ipc_duckanim_speech', name)
-        self.assertEqual(('hah', 'Hah!', 'en'), (payload[0], decode_text(payload[1]), payload[2]))
+        self.assertEqual(('hah', 'Custom!', 'en'), (payload[0], decode_text(payload[1]), payload[2]))
+
+    async def test_hah_starts_picture_before_sound_and_only_when_running(self):
+        method = ipc_duckevent()
+        method.param_val = MagicMock(return_value='hah')
+        method.empty = MagicMock()
+        video = MagicMock()
+        order = []
+        video.duck_event.side_effect = lambda *args, **kwargs: order.append('animation')
+        playback = MagicMock(side_effect=lambda connector: order.append('sound') or object())
+        with patch.object(Application, 'IS_DOG', True), \
+                patch('gdo.video.method.ipc_duckevent.ModuleLoader.instance'), \
+                patch('gdo.video.method.ipc_duckevent.module_video.instance', return_value=video), \
+                patch('gdo.video.method.ipc_duckevent.play_hah', playback), \
+                patch('gdo.video.method.ipc_duckevent.PlaybackTasks.start') as start:
+            video.connector.is_running.return_value = False
+            await method.gdo_execute()
+            self.assertEqual([], order)
+            start.assert_not_called()
+            video.connector.is_running.return_value = True
+            await method.gdo_execute()
+        self.assertEqual(['animation', 'sound'], order)
+        video.duck_event.assert_called_once_with('hah', duration=0.9)
+        playback.assert_called_once_with(video.connector)
+        start.assert_called_once()
 
     def test_animation_jingle_is_queued(self):
         from gdo.mira.GDT_MiraMood import ANIMATIONS
