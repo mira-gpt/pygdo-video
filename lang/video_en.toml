@@ -1,6 +1,6 @@
 module_video = "Video"
-link_video_stream = "Live stream"
-link_video_stream_viewers = "Live stream&nbsp;(%s)"
+link_video_stream = "GL-Stream"
+link_video_stream_viewers = "GL-Stream&nbsp;(%s)"
 mt_video_screenshot = "Take screenshot"
 md_video_screenshot = "Capture the desktop and publish the image (admin only)."
 video_screenshot_public = "Screenshot saved publicly: %s"
