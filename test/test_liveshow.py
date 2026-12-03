@@ -64,15 +64,54 @@ class LiveShowTest(unittest.IsolatedAsyncioTestCase):
         db = MagicMock()
         db.is_in_transaction.return_value = False
         with patch.object(Application, 'db', return_value=db), patch('gdo.video.method.liveshow.IPC.send_to_dog') as send:
-            for mode in ('off', 'work', 'show', 'discuss', 'movie', 'recording', 'night', '1'):
+            modes = ['off', 'work', 'show', 'stream', 'discuss', 'movie', 'recording', 'night']
+            for mode in (*modes, '1'):
                 method.param_val = MagicMock(return_value=mode)
                 method.gdo_execute()
-            self.assertEqual(['off', 'work', 'show', 'discuss', 'movie', 'recording', 'night', 'show'],
+            self.assertEqual([*modes, 'show'],
                              [call.args[1][0] for call in send.call_args_list])
             method.param_val = MagicMock(return_value='bad')
             method.gdo_execute()
             method.err.assert_called_once_with('video_liveshow_invalid')
-            self.assertEqual(8, send.call_count)
+            self.assertEqual(len(modes) + 1, send.call_count)
+
+    async def test_stream_mode_keeps_duck_without_meter_or_announcement(self):
+        handler = ipc_liveshow()
+        handler.param_val = MagicMock(return_value='stream')
+        handler.empty = MagicMock()
+        mira = MagicMock()
+        mira.cfg_mira_livemode.return_value = 'show'
+        mira.save_config_val = AsyncMock()
+        with patch.object(Application, 'IS_DOG', True), \
+                patch('gdo.video.method.ipc_liveshow.ModuleLoader.instance',
+                      return_value=MagicMock(get_module=MagicMock(return_value=mira))), \
+                patch('gdo.video.method.ipc_liveshow.IPC.execute_dog_event', new_callable=AsyncMock) as send:
+            await handler.gdo_execute()
+        mira.save_config_val.assert_awaited_once_with('mira_livemode', 'stream', force=True)
+        self.assertEqual([('video.ipc_duck3d', ['1']), ('video.ipc_mic', ['0'])],
+                         [call.args for call in send.await_args_list])
+
+    async def test_stream_mode_keeps_speech_and_disables_other_outputs(self):
+        from gdo.mira.GDT_MiraLiveMode import GDT_MiraLiveMode
+        from gdo.video.DesktopOverlay import DesktopOverlay
+        module = module_video()
+        module.connector = MagicMock(spec=DesktopOverlay)
+        camera = module.connector.virtual_output = MagicMock()
+        module._commentary_follower = MagicMock()
+        module.direct_stream = MagicMock()
+        module.youtube_sender = MagicMock()
+        module.youtube_sender.status.return_value = 'running'
+        with patch.object(module, 'stop_movie', new_callable=AsyncMock) as stop_movie:
+            await module.on_mira_livemode_changed(None, GDT_MiraLiveMode().val('stream'))
+        stop_movie.assert_awaited_once()
+        module._commentary_follower.set_mode.assert_called_once_with('stream')
+        module.connector.live_indicator.assert_called_once_with('off', None, None)
+        self.assertEqual([], module.direct_stream.mock_calls)
+        module.youtube_sender.stop.assert_called_once_with()
+        module.youtube_sender.start.assert_not_called()
+        self.assertIsNone(module.connector.virtual_output)
+        camera.stop.assert_called_once_with()
+        module.connector.stop.assert_not_called()
 
     async def test_context_only_modes_do_not_toggle_capture_or_announce(self):
         handler = ipc_liveshow()

@@ -211,6 +211,14 @@ whether a stream is broadcasting. `$live off|work|show|discuss` selects
 `mira_livemode`; the old `$live 0|1` forms mean `off|show`. An old
 `mira_quacking` setting remains the fallback until a new mode is saved.
 
+`$live stream` is live mode for the site's own `video.stream` player.
+It keeps the 3D duck and Mira's spoken commentary (when the Audio module, voice,
+and commentary log are configured). No ticker, mic-meter overlay, movie
+transcription, or chat announcement. Entering this mode stops Dog's YouTube
+sender and virtual-camera output; it doesn't control streams started in other
+apps. Start and stop the direct stream explicitly with `$video.stream_control 1|0`.
+The direct stream still captures the configured desktop and audio sources.
+
 `$live movie` (owner only) marks events `--live=movie`. It
 transcribes the **default desktop output mix** (including other
 audible apps) through the shared local Qwen socket, using the configured speech

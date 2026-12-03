@@ -14,6 +14,7 @@ class YouTubeSetupTest(unittest.TestCase):
         self.method.reply = MagicMock()
         self.method.err = MagicMock()
         self.module = MagicMock()
+        self.module.is_stream_only.return_value = False
         self.module.get_config_val.return_value = '/dev/video2'
         self.module.connector.is_running.side_effect = [False, True]
 
@@ -44,3 +45,12 @@ class YouTubeSetupTest(unittest.TestCase):
             self.method.gdo_execute()
         self.module.start_compositor.assert_not_called()
         self.module.youtube_sender.start.assert_not_called()
+
+    def test_direct_stream_mode_cannot_start_youtube(self):
+        self.module.is_stream_only.return_value = True
+        with patch.object(Application, 'IS_DOG', True), \
+             patch('gdo.video.method.youtube.module_video.instance', return_value=self.module):
+            self.method.gdo_execute()
+        self.module.youtube_sender.preflight.assert_not_called()
+        self.module.youtube_sender.start.assert_not_called()
+        self.method.err.assert_called_once()

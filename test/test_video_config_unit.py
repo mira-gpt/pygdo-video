@@ -23,7 +23,7 @@ class VideoConfigTest(unittest.TestCase):
             fields = {field._name: field for field in module_video().gdo_module_config()}
         self.assertEqual(set(fields), {'video_mode', 'video_monitor', 'video_gdo_stream_key', 'video_desktop_url', 'video_bg_image_url', 'video_overlay_image_url', 'video_file_url',
                                       'video_webcam_url', 'video_output_device',
-                                  'video_duck_overlay', 'video_mic_overlay', 'video_duck3d_overlay', 'video_duck3d_pythonpath', 'video_output_preview', 'video_preview_w', 'video_preview_h', 'video_live', 'video_stream_sidebar', 'video_show_various_folder', 'live_stream_needs_auth', 'live_stream_watch_permission', 'video_timer_frequency', 'video_commentary_log', 'video_thoughts_overlay', 'video_thoughts_audio', 'video_thoughts_translate'})
+                              'video_duck_overlay', 'video_mic_overlay', 'video_duck3d_overlay', 'video_duck3d_pythonpath', 'video_output_preview', 'video_preview_w', 'video_preview_h', 'video_live', 'video_stream_sidebar', 'video_show_various_folder', 'video_show_ws_chat', 'live_stream_needs_auth', 'live_stream_watch_permission', 'video_timer_frequency', 'video_commentary_log', 'video_thoughts_overlay', 'video_thoughts_audio', 'video_thoughts_translate'})
         self.assertEqual(fields['video_mode'].get_initial(), 'off')
         self.assertEqual(fields['video_monitor'].get_initial(), '2')
         self.assertIsInstance(fields['video_commentary_log'], GDT_Path)
@@ -77,6 +77,16 @@ class VideoConfigTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'bad device'):
                 module.start_compositor()
         overlay.return_value.stop.assert_called_once()
+
+    def test_direct_stream_mode_suppresses_virtual_camera(self):
+        module = module_video()
+        with patch.object(module, 'is_stream_only', return_value=True), \
+             patch.object(module, 'get_config_val', return_value='/overlay.png'), \
+             patch.object(module, 'restore_overlays'), \
+             patch('gdo.video.module_video.DesktopOverlay') as overlay:
+            module.start_compositor(mode_override='screensharing', live_override=True)
+            overlay.return_value.start.assert_called_once_with('/overlay.png')
+            overlay.return_value.start_virtual_output.assert_not_called()
 
     def test_testdog_screensharing_never_starts_virtual_camera(self):
         from gdo.base.Application import Application

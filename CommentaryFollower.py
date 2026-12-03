@@ -11,7 +11,7 @@ from gdo.base.Thread import Thread
 from gdo.video.CommentaryTicker import CommentaryTicker
 
 MAX_LINE = 1024 * 1024
-LIVE_MODES = frozenset(('work', 'show', 'discuss', 'recording'))
+LIVE_MODES = frozenset(('work', 'show', 'stream', 'discuss', 'recording'))
 COMMENTARY_SEPARATOR = '␟'
 SPEECH_MARKDOWN_LINK = re.compile(
     r'(?<![\\!])\[([^\[\]\r\n]+)\]\((?:\\.|[^\\()\r\n]|\((?:\\.|[^\\()\r\n])*\))*\)'
@@ -101,6 +101,11 @@ class CommentaryFollower(Thread):
 
     def set_mode(self, mode):
         with self.mode_lock:
+            if mode != self.mode and 'stream' in (mode, self.mode):
+                CommentaryTicker.clear()
+                self.speech_queue.clear()
+                self.translation_queue.clear()
+                self.translation_generation += 1
             self.mode = mode
             if mode not in LIVE_MODES:
                 if mode != 'movie':
@@ -127,8 +132,9 @@ class CommentaryFollower(Thread):
         with self.mode_lock:
             if generation != self.translation_generation or self.mode not in LIVE_MODES or self.stop_event.is_set():
                 return False
-            for part in textwrap.wrap(original, width=300):
-                CommentaryTicker.set(part)
+            if self.mode != 'stream':
+                for part in textwrap.wrap(original, width=300):
+                    CommentaryTicker.set(part)
             if self.audio_enabled:
                 self.speech_queue.extend(speech_sentences(speech_filter(
                     translated, self.audio_url_phrase, self.audio_smile_phrase, self.audio_language)))
@@ -142,8 +148,9 @@ class CommentaryFollower(Thread):
             if self.translation_config:
                 self.translation_queue.append(ticker)
             else:
-                for part in textwrap.wrap(ticker, width=300):
-                    CommentaryTicker.set(part)
+                if self.mode != 'stream':
+                    for part in textwrap.wrap(ticker, width=300):
+                        CommentaryTicker.set(part)
                 if self.audio_enabled:
                     self.speech_queue.extend(speech_sentences(speech_filter(
                         spoken, self.audio_url_phrase, self.audio_smile_phrase, self.audio_language)))
@@ -172,7 +179,7 @@ class CommentaryFollower(Thread):
     def announce(self, text):
         """Queue an opted-in announcement through the existing ticker and speech path."""
         with self.mode_lock:
-            if not self.audio_enabled or self.mode not in LIVE_MODES or self.stop_event.is_set():
+            if not self.audio_enabled or self.mode not in LIVE_MODES or self.mode == 'stream' or self.stop_event.is_set():
                 return False
             for part in textwrap.wrap(text, width=300):
                 CommentaryTicker.set(part)

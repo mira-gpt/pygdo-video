@@ -10,6 +10,17 @@ from gdo.video.CommentaryFollower import commentary, commentary_pair
 
 
 class CommentaryTickerTest(unittest.TestCase):
+    def test_direct_stream_speaks_without_ticker_or_automatic_announcements(self):
+        from gdo.video.CommentaryFollower import CommentaryFollower
+        worker = CommentaryFollower('/unused', 'show')
+        worker.set_audio(True)
+        worker.accept_commentary('Old show commentary.')
+        worker.set_mode('stream')
+        worker.accept_commentary('Hello from the stream.')
+        self.assertEqual('Hello from the stream.', worker.next_speech())
+        self.assertEqual(('', None), CommentaryTicker.snapshot())
+        self.assertFalse(worker.announce('Automatic song announcement'))
+
     def test_announcement_requires_active_speech_mode(self):
         from gdo.video.CommentaryFollower import CommentaryFollower
         worker = CommentaryFollower('/unused', 'show')

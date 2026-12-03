@@ -220,9 +220,9 @@ class module_video(GDO_Module):
         if worker:
             worker.set_mode(mode)
             audio = ModuleLoader.instance().get_module('audio')
-            enabled = bool(self.get_config_value('video_thoughts_overlay') and
-                           self.get_config_value('video_thoughts_audio') and
-                           audio and audio.is_enabled())
+            enabled = bool(audio and audio.is_enabled() and
+                           (mode == 'stream' or (self.get_config_value('video_thoughts_overlay') and
+                                                 self.get_config_value('video_thoughts_audio'))))
             language = audio.get_config_val('audio_microphone_language') if enabled else None
             if enabled:
                 from gdo.audio.language import VOICES
@@ -355,9 +355,20 @@ class module_video(GDO_Module):
         if mode not in LIVE_MODES:
             self.cancel_thought_prefetch()
         if worker := getattr(self, '_commentary_follower', None):
+            if (worker.mode == 'stream') != (mode == 'stream'):
+                self.cancel_thought_prefetch()
             worker.set_mode(mode)
-        # Night is a private agent cue, not a public overlay label.
-        if mode == 'night':
+        if mode == 'stream':
+            if self.youtube_sender.status() == 'running':
+                await asyncio.to_thread(self.youtube_sender.stop)
+            if isinstance(self.connector, DesktopOverlay):
+                virtual, self.connector.virtual_output = self.connector.virtual_output, None
+                if virtual:
+                    await asyncio.to_thread(virtual.stop)
+            elif isinstance(self.connector, VideoConnector) and self.connector.is_running():
+                await asyncio.to_thread(self.connector.stop)
+        # Neither the quiet stream nor night needs a public overlay label.
+        if mode in ('night', 'stream'):
             mode = 'off'
         self.connector.liveshow(mode == 'show')
         self.connector.live_indicator(mode, self.indicator_name(mode), self.show_title(mode))
@@ -422,25 +433,26 @@ class module_video(GDO_Module):
         except AttributeError:
             mira = None
         mode = mira.cfg_mira_livemode() if mira else 'off'
-        if mode == 'night':
+        if mode in ('night', 'stream'):
             mode = 'off'
         self.connector.liveshow(mode == 'show')
         self.connector.live_indicator(mode, self.indicator_name(mode), self.show_title(mode))
 
     def restore_overlays(self):
         from gdo.base.Logger import Logger
+        stream_only = self.is_stream_only()
         try:
-            if self.get_config_value('video_thoughts_overlay'):
+            if not stream_only and self.get_config_value('video_thoughts_overlay'):
                 self.connector.thoughts(True)
         except (ValueError, RuntimeError, OSError, AttributeError) as error:
             Logger.warning(f'Restoring commentary overlay failed: {error}')
         try:
-            if self.get_config_value('video_mic_overlay'):
+            if not stream_only and self.get_config_value('video_mic_overlay'):
                 self.connector.microphone_meter(True)
         except (ValueError, RuntimeError, OSError, AttributeError) as error:
             Logger.warning(f'Restoring microphone overlay failed: {error}')
         try:
-            if self.get_config_value('video_duck3d_overlay'):
+            if stream_only or self.get_config_value('video_duck3d_overlay'):
                 self.connector.duck3d(True)
                 from gdo.base.ModuleLoader import ModuleLoader
                 mira = ModuleLoader.instance().get_module('mira')
@@ -517,6 +529,15 @@ class module_video(GDO_Module):
         return monitor_geometry(self.get_config_val('video_desktop_url') or os.environ.get('DISPLAY'),
                                 self.get_config_val('video_monitor') or '2')
 
+    @staticmethod
+    def is_stream_only():
+        from gdo.base.ModuleLoader import ModuleLoader
+        try:
+            mira = ModuleLoader.instance().get_module('mira')
+            return bool(mira and mira.cfg_mira_livemode() == 'stream')
+        except AttributeError:
+            return False
+
     def start_compositor(self, mode_override=None, live_override=None):
         mode = mode_override if mode_override is not None else self.get_config_value('video_mode')
         live = live_override if live_override is not None else self.get_config_value('video_live')
@@ -524,6 +545,10 @@ class module_video(GDO_Module):
             raise RuntimeError('Video worker is already running; stop it before switching modes')
         if mode == 'off':
             raise ValueError('Video mode is off')
+        if self.is_stream_only():
+            if mode != 'screensharing':
+                raise ValueError('Direct stream mode requires screensharing without a virtual camera')
+            live = False
         if mode == 'screensharing':
             worker = DesktopOverlay(screensharing=True, geometry=self.monitor_geometry())
             worker.set_mic_language(self.current_mic_language())

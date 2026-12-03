@@ -21,6 +21,8 @@ class youtube(Method):
         action = self.param_val('action') or 'status'
         try:
             if action == 'start':
+                if module.is_stream_only():
+                    raise ValueError('YouTube is disabled in direct stream mode')
                 sender.preflight()
                 device = module.get_config_val('video_output_device')
                 if device != '/dev/video2':

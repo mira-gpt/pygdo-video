@@ -37,12 +37,13 @@ class ipc_liveshow(Method):
                 if mode in ('recording', 'night'):
                     # Context only: do not change capture, layers or broadcast notices.
                     return self.empty()
-                for event in ('video.ipc_duck3d', 'video.ipc_mic'):
+                for event, overlay in (('video.ipc_duck3d', enabled or mode == 'stream'),
+                                       ('video.ipc_mic', enabled)):
                     try:
-                        await IPC.execute_dog_event(event, ['1' if enabled else '0'])
+                        await IPC.execute_dog_event(event, ['1' if overlay else '0'])
                     except (ValueError, RuntimeError, OSError, AttributeError) as error:
                         Logger.warning(f'Live show overlay {event} failed: {error}')
-                if enabled != previous:
+                if mode != 'stream' and enabled != previous:
                     notice = ('Live show mode is on: the desktop may be streamed, and messages in this channel may be visible to viewers.'
                               if enabled else 'Live show mode is off. This notice does not independently confirm that streaming has stopped.')
                     await IPC.execute_dog_event('chat.shout', [notice])
