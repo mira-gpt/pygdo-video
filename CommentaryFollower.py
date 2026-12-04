@@ -149,7 +149,8 @@ class CommentaryFollower(Thread):
                 return
             ticker, spoken = commentary_pair(text)
             if self.translation_config:
-                self.translation_queue.append((ticker, spoken, 'en', 'auto' if spoken != ticker else 'en'))
+                # Direct replies and commentary can use different languages.
+                self.translation_queue.append((ticker, spoken, 'auto', 'auto'))
             else:
                 if self.mode != 'stream':
                     for part in textwrap.wrap(ticker, width=300):

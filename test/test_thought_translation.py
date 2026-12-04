@@ -40,7 +40,21 @@ class ThoughtTranslationTest(GDOTestCase):
             self.worker.set_translation(True, 'pl', 'pl')
             self.worker.accept_commentary('Hello')
             await self.video.translate_thought(self.worker, *self.worker.next_translation())
-            translate.assert_awaited_once_with('Hello', source='en', target='pl', api_key='test')
+            translate.assert_awaited_once_with('Hello', source='auto', target='pl', api_key='test')
+
+    async def test_german_reply_is_detected_before_ticker_wrapping(self):
+        provider = MagicMock()
+        provider.cfg_google_api_key.return_value = 'test'
+        self.worker.set_audio(False)
+        original = 'Der Test ist noch nicht abgeschlossen. Weißt du noch ungefähr, was da stand?'
+        translated = 'Test nie jest jeszcze zakończony. Pamiętasz mniej więcej, co tam było napisane?'
+        translate = AsyncMock(return_value=Translation(translated, 'de'))
+        self.worker.accept_commentary(original)
+        with patch('gdo.base.ModuleLoader.ModuleLoader.instance', return_value=MagicMock(get_module=MagicMock(return_value=provider))), \
+             patch('gdo.translate.GTranslate.GTranslate.translate', translate):
+            await self.video.translate_thought(self.worker, *self.worker.next_translation())
+        translate.assert_awaited_once_with(original, source='auto', target='pl', api_key='test')
+        self.assertEqual(translated, CommentaryTicker.snapshot()[0])
 
     async def test_song_announcement_is_translated_for_ticker_not_speech(self):
         provider = MagicMock()
@@ -60,7 +74,7 @@ class ThoughtTranslationTest(GDOTestCase):
         self.worker.accept_commentary('Hello')
         self.assertEqual('', CommentaryTicker.snapshot()[0])
         self.assertIsNone(self.worker.next_speech())
-        self.assertEqual((('Hello', 'Hello', 'en', 'en'), ('pl', 'ar'), self.worker.translation_generation), self.worker.next_translation())
+        self.assertEqual((('Hello', 'Hello', 'auto', 'auto'), ('pl', 'ar'), self.worker.translation_generation), self.worker.next_translation())
 
     def test_disabled_keeps_existing_speech_fallback(self):
         self.worker.set_translation(False)
@@ -108,7 +122,7 @@ class ThoughtTranslationTest(GDOTestCase):
     async def test_same_language_avoids_network(self):
         with patch('gdo.translate.GTranslate.GTranslate.translate', new=AsyncMock()) as translate:
             self.worker.set_translation(True, 'en', 'en')
-            self.worker.accept_commentary('Hello')
+            self.worker.announce('Hello', 'en')
             await self.video.translate_thought(self.worker, *self.worker.next_translation())
         translate.assert_not_awaited()
         self.assertEqual('Hello', CommentaryTicker.snapshot()[0])
