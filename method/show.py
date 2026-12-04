@@ -46,7 +46,7 @@ class show(Method):
         await mira.save_config_val('mira_ticker_baselang', ticker)
         await mira.save_config_val('mira_show_host', host.get_id())
         await mira.save_config_val('mira_show_title', self.param_val('title'))
-        args = ('video.ipc_liveshow', ['show'])
+        args = ('video.ipc_liveshow', ['show', '1'])
         if Application.db().is_in_transaction():
             Application.defer_after_commit(IPC.send_to_dog, *args)
         else:

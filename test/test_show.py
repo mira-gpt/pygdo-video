@@ -36,7 +36,7 @@ class ShowTest(GDOTestCase):
         self.assertEqual([('mira_ticker_baselang', 'en'), ('mira_show_host', '42'),
                           ('mira_show_title', 'Contest')],
                          [call.args for call in mira.save_config_val.await_args_list])
-        send.assert_called_once_with('video.ipc_liveshow', ['show'])
+        send.assert_called_once_with('video.ipc_liveshow', ['show', '1'])
 
     async def test_channel_option_requires_a_channel(self):
         method = show()

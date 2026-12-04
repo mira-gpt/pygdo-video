@@ -166,6 +166,55 @@ class LiveShowTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(['1', '1', '1', '1', '0', '0', '0', '0'],
                              [args[1][0] for args in overlays])
 
+    async def test_show_preset_prepares_overlay_and_mixes_mic_without_transcription(self):
+        handler = ipc_liveshow()
+        handler.param_val = MagicMock(return_value='show')
+        handler.param_value = MagicMock(return_value=True)
+        handler.empty = MagicMock()
+        mira, video, audio = MagicMock(), MagicMock(), MagicMock()
+        mira.cfg_mira_livemode.return_value = 'show'
+        mira.save_config_val = AsyncMock()
+        video.connector = MagicMock(spec=DesktopOverlay)
+        video.connector.is_running.side_effect = [False, True]
+        video.direct_stream.active.return_value = False
+        video.direct_stream.directory = '/stream/run-preset'
+        audio.save_config_val = AsyncMock()
+        audio.microphone.reconcile = AsyncMock()
+        audio.meter_only.running.return_value = False
+        audio.meter_only.start = AsyncMock()
+        loader = MagicMock(get_module={'mira': mira, 'video': video, 'audio': audio}.get)
+        with patch.object(Application, 'IS_DOG', True), \
+             patch('gdo.video.method.ipc_liveshow.ModuleLoader.instance', return_value=loader), \
+             patch('gdo.video.method.ipc_liveshow.IPC.execute_dog_event', new_callable=AsyncMock) as send, \
+             patch('gdo.video.method.stream_control.start_gl_stream', new_callable=AsyncMock) as start:
+            await handler.gdo_execute()
+        video.start_compositor.assert_called_once_with(mode_override='screensharing', live_override=False)
+        audio.save_config_val.assert_awaited_once_with('audio_microphone', '0')
+        audio.microphone.reconcile.assert_awaited_once()
+        audio.meter_only.start.assert_awaited_once()
+        self.assertTrue(video._show_meter_started)
+        self.assertEqual('/stream/run-preset', video._show_stream_run)
+        self.assertEqual([('video.ipc_duck3d', ['1']), ('video.ipc_mic', ['1']),
+                          ('video.ipc_thoughts', ['1', '1'])], [call.args for call in send.await_args_list])
+        start.assert_awaited_once_with(video)
+
+    async def test_off_only_stops_stream_and_meter_owned_by_preset(self):
+        video, audio = MagicMock(), MagicMock()
+        audio.meter_only.stop = AsyncMock()
+        loader = MagicMock(get_module={'video': video, 'audio': audio}.get)
+        with patch('gdo.video.method.stream_control.stop_gl_stream', new_callable=AsyncMock) as stop:
+            video._show_stream_run = '/stream/old-preset'
+            video.direct_stream.directory = '/stream/manual'
+            video._show_meter_started = False
+            await ipc_liveshow.stop_show_preset(loader)
+            stop.assert_not_awaited()
+            audio.meter_only.stop.assert_not_awaited()
+            video._show_stream_run = video.direct_stream.directory
+            video._show_meter_started = True
+            await ipc_liveshow.stop_show_preset(loader)
+            stop.assert_awaited_once_with(video)
+            audio.meter_only.stop.assert_awaited_once()
+
     async def test_event_updates_video_without_starting_capture(self):
         from gdo.mira.GDT_MiraLiveMode import GDT_MiraLiveMode
         module = module_video()

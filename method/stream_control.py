@@ -9,6 +9,32 @@ from gdo.core.GDT_Bool import GDT_Bool
 from gdo.video.module_video import module_video
 
 
+async def start_gl_stream(module):
+    from gdo.audio.module_audio import module_audio
+
+    audio = module_audio.instance()
+    mic_user = audio.get_config_val('audio_microphone_session_user') or None
+    output_user = audio.get_config_val('audio_output_session_user') or None
+    if mic_user and output_user and mic_user != output_user:
+        raise ValueError('Microphone and output must use the same audio session')
+    if module.direct_stream.active():
+        raise RuntimeError('Direct stream is already running')
+    await module.stream_presence.expire(all_viewers=True)
+    geometry = await asyncio.to_thread(module.monitor_geometry)
+    await asyncio.to_thread(module.direct_stream.start, module.get_config_val('video_desktop_url'),
+                            mic_user or output_user, geometry)
+    await asyncio.sleep(1)
+    if not module.direct_stream.active():
+        await asyncio.to_thread(module.direct_stream.stop)
+        raise RuntimeError('Direct stream encoder stopped immediately')
+
+
+async def stop_gl_stream(module):
+    stopped = await asyncio.to_thread(module.direct_stream.stop)
+    await module.stream_presence.expire(all_viewers=True)
+    return stopped
+
+
 class stream_control(Method):
     def gdo_user_permission(self):
         return 'owner'
@@ -34,24 +60,10 @@ class stream_control(Method):
             if enabled is True:
                 if not module.connector.is_running() or module.get_config_value('video_mode') != 'screensharing':
                     raise RuntimeError('Start the screensharing overlay first')
-                from gdo.audio.module_audio import module_audio
-                audio = module_audio.instance()
-                mic_user = audio.get_config_val('audio_microphone_session_user') or None
-                output_user = audio.get_config_val('audio_output_session_user') or None
-                if mic_user and output_user and mic_user != output_user:
-                    raise ValueError('Microphone and output must use the same audio session')
-                if not module.direct_stream.active():
-                    await module.stream_presence.expire(all_viewers=True)
-                geometry = await asyncio.to_thread(module.monitor_geometry)
-                await asyncio.to_thread(module.direct_stream.start, module.get_config_val('video_desktop_url'), mic_user or output_user, geometry)
-                await asyncio.sleep(1)
-                if not module.direct_stream.active():
-                    await asyncio.to_thread(module.direct_stream.stop)
-                    raise RuntimeError('Direct stream encoder stopped immediately')
+                await start_gl_stream(module)
                 return self.reply('video_direct_stream_started_protected' if module.get_config_val('video_gdo_stream_key') else 'video_direct_stream_started_public')
             if enabled is False:
-                stopped = await asyncio.to_thread(module.direct_stream.stop)
-                await module.stream_presence.expire(all_viewers=True)
+                stopped = await stop_gl_stream(module)
                 return self.reply('video_direct_stream_stopped' if stopped else 'video_direct_stream_off')
             return self.reply('video_direct_stream_running' if module.direct_stream.active() else 'video_direct_stream_off')
         except (ImportError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

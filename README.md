@@ -248,7 +248,16 @@ After a Dog restart, issue `$live movie` again to start capture.
 show mode. The optional channel flag marks the current channel as live; all
 marked channels use the speech language. The ticker language is a hint, not an
 automatic translation. The title appears at the top center during the show.
-Show mode alone does not confirm broadcasting.
+This command prepares the desktop overlay, 3D duck, spoken Thoughts and a
+level-only mic meter with transcription disabled. It starts the GDO direct
+stream (GL-Stream), capturing the configured monitor, the desktop audio mix
+and the default microphone. Check the chosen monitor and audience before
+running it. It does not start a local recording, YouTube, or Discord. Use
+`$live off` to stop the GL-Stream started by this preset. Plain `$live show`
+continues to change show mode without starting a stream.
+
+See [Audio and video preflight](#audio-and-video-preflight) to check which
+monitor and audio devices will be used before starting the show.
 
 `video_thoughts_translate` is off by default. When enabled with the optional
 `translate` module installed and enabled, show commentary is written in
@@ -260,8 +269,9 @@ unavailable, the existing commentary behavior is used. Google Cloud Translation
 requires the translate module's API key and sends commentary to Google.
 Selecting `show` requests the 3D duck and microphone meter overlays on; other
 modes request them off. `work` and `discuss` do not themselves control music or
-microphone routing. The video connector must already be running; the requests
-do not start capture or guarantee the overlays are visible.
+microphone routing. Outside the `$live.show` preset, the video connector must
+already be running; those mode requests do not start capture or guarantee the
+overlays are visible.
 When the microphone meter is visible, a red border marks the enabled mode in
 both video outputs. It does not start or prove a stream or microphone capture;
 when the meter is hidden no border is visible.
@@ -503,13 +513,47 @@ Desktop overlays currently require X11, a compositing window manager, and
 system Python with GTK 3, PyGObject and Cairo. `video_overlay_image_url`
 selects a local image (the bundled ITMB logo by default). The logo starts hidden;
 when enabled it is an always-on-top, click-through window in the upper right. It does not
-capture the screen or open a virtual webcam. Mira and speech overlays are TODO.
+capture the screen or open a virtual webcam.
 The screensharing effect and desktop capture use the selected `video_monitor`
 (1 or 2, in `xrandr --listmonitors` order; default 2). Restart video outputs
 after changing the selection. Application-window sharing
 may omit the overlay. Test the actual sharing application and chosen source.
 
-Composite sources:
+### Audio and video preflight
+
+- **Picture:** For desktop overlays, GL-Stream and `$video.record`, use
+  `video_mode=screensharing` and a local X11 display such as
+  `video_desktop_url=:0.0`. `video_monitor` is **one-based**. Run
+  `xrandr --listmonitors` in the desktop session: XRandR index `0` maps to
+  `video_monitor=1`. On Mogwai that's the left DisplayPort monitor; index `1`
+  is the right HDMI monitor (`video_monitor=2`). Restart video outputs after
+  changing the setting. Discord has its own screen/window selection; check
+  its share preview separately.
+- **Sound:** The default **input source** is the microphone. The default
+  **output sink** is where desktop audio plays; its `.monitor` supplies the
+  system-audio mix to GL-Stream and recording. Set
+  `audio_microphone_session_user` and `audio_output_session_user` to the same
+  desktop user if both are set (`gizmore` on Mogwai). From that user's desktop
+  shell, check the device and gain:
+
+  ```sh
+  pactl get-default-source
+  pactl get-source-mute @DEFAULT_SOURCE@
+  pactl get-source-volume @DEFAULT_SOURCE@
+  pactl get-default-sink
+  ```
+
+- **Mic only where wanted:** For a mic-free Discord share, mute the mic in
+  Discord, not at the system input. GL-Stream and `$video.record` can still
+  mix that same source with system audio. A different sink is only needed if
+  the mix itself should differ (for example, to keep incoming Discord voices
+  out of a recording). `$audio.meter 1` measures levels without transcribing
+  or recording. A moving meter is not proof that a destination receives the
+  microphone. If the mic matters, make a short private test recording and
+  listen for both voice and system sound before broadcasting; recording may
+  fall back to system sound only if it cannot find a suitable source.
+
+### Composite sources
 
 - `video_desktop_url`: capture a display or window. X11 can use a display
   such as `:0.0`; Wayland normally needs a screen-sharing portal and consent.
