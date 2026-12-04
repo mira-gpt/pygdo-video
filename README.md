@@ -74,8 +74,9 @@ any desktop-session wrapper. Keep labels fixed and free of user data.
 `video.stream` is a small, explicitly started direct-viewer demo. One encoder
 captures the configured screensharing desktop, its system-output monitor and
 the microphone; viewers share one-second HLS segments in an eight-segment
-playlist. The hls.js player targets three segments behind live and catches up
-if it falls far behind; native HLS and VLC use their own buffering. It is intended for
+playlist. `video_live_buffer` sets how far behind live the hls.js player aims
+to play (default `1s 500ms`, range `1s`–`5s`). Lower values may cause stalls;
+reload the viewer page to use a new value. Native HLS and VLC use their own buffering. It is intended for
 only one or two viewers, not a scalable streaming service. Start and stop are
 owner-only; opening a viewer never starts capture. The capture includes private
 windows and audio: obtain participant consent and check the screen first.

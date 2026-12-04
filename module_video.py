@@ -78,6 +78,8 @@ class module_video(GDO_Module):
             GDT_Height('video_preview_h').not_null().initial('180').min(1).max(8192).tooltip('tt_video_preview_h'),
             GDT_Bool('video_live').not_null().initial('0').tooltip('tt_video_live'),
             GDT_Bool('video_stream_sidebar').not_null().initial('0').tooltip('tt_video_stream_sidebar'),
+            GDT_Duration('video_live_buffer').not_null().units(2, with_millis=True).min(1).max(5)
+            .initial('1s 500ms').tooltip('tt_video_live_buffer'),
             GDT_Bool('video_show_ws_chat').not_null().initial('0').tooltip('tt_video_show_ws_chat'),
             GDT_Bool('video_show_various_folder').not_null().initial('0').tooltip('tt_video_show_various_folder'),
             GDT_Bool('live_stream_needs_auth').not_null().initial('0').tooltip('tt_live_stream_needs_auth'),

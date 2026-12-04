@@ -51,7 +51,11 @@ class stream(MethodForm):
         playlist_js = json.dumps(href('video', 'stream_asset', '_asset=index.m3u8'))
         presence = json.dumps(href('video', 'stream_presence'))
         viewer = json.dumps(secrets.token_hex(16))
-        player_js = escape(module_video.instance().www_path('node_modules/hls.js/dist/hls.min.js'), quote=True)
+        mod = module_video.instance()
+        player_js = escape(mod.www_path('node_modules/hls.js/dist/hls.min.js'), quote=True)
+        live_buffer = mod.get_config_value('video_live_buffer')
+        if not 1 <= live_buffer <= 5:
+            live_buffer = 1.5
         player = GDT_HTML().html(
             '<h1>Live stream</h1><video id="gdo-live-stream" controls autoplay playsinline '
             'style="display:block;width:100%;height:auto;max-height:max(1px,calc(100vh - 18rem));object-fit:contain"></video>'
@@ -71,7 +75,7 @@ class stream(MethodForm):
             'setInterval(updatePresence,5000);'
             'function start(){if(video.canPlayType("application/vnd.apple.mpegurl")){video.src=playlist;}'
             'else if(window.Hls&&Hls.isSupported()){'
-            'const hls=new Hls({liveSyncDurationCount:3,liveMaxLatencyDurationCount:6,maxLiveSyncPlaybackRate:1.1});'
+            f'const hls=new Hls({{liveSyncDuration:{live_buffer},liveMaxLatencyDuration:6,maxLiveSyncPlaybackRate:1.1}});'
             'hls.loadSource(playlist);hls.attachMedia(video);}}'
             'if(document.readyState==="complete")start();else window.addEventListener("load",start,{once:true});'
             '})();</script>' + self.render_chat())

@@ -195,7 +195,7 @@ class DirectStreamTest(unittest.TestCase):
         method._env_user = MagicMock()
         config = MagicMock()
         config.www_path.return_value = '/hls.js'
-        config.get_config_value.return_value = False
+        config.get_config_value.side_effect = {'video_live_buffer': 1.5, 'video_show_ws_chat': False}.__getitem__
         form = MagicMock()
         form.render_html.return_value = '<form>Enable stream, Disable stream</form>'
         with (patch('gdo.video.method.stream.module_video.instance', return_value=config),
@@ -262,15 +262,20 @@ class DirectStreamTest(unittest.TestCase):
 
     def test_viewer_uses_local_hls_and_presence_signals(self):
         from gdo.video.method.stream import stream
+        from gdo.video.module_video import module_video
+        config = module_video()
+        with patch('gdo.core.GDT_Permission.GDO_Permission.table'):
+            self.assertEqual(1.5, config.get_config_value('video_live_buffer'))
         module = MagicMock()
         module.www_path.return_value = '/gdo/video/node_modules/hls.js/dist/hls.min.js'
-        module.get_config_value.return_value = False
+        module.get_config_value.side_effect = config.get_config_value
         with patch('gdo.video.method.stream.require_stream_access', return_value=True), \
              patch('gdo.video.method.stream.module_video.instance', return_value=module), \
              patch('gdo.video.method.stream.href', side_effect=lambda _module, method, *_args: '/' + method):
             result = stream().gdo_execute().render_html()
         module.www_path.assert_called_once_with('node_modules/hls.js/dist/hls.min.js')
         self.assertIn('Hls.isSupported()', result)
+        self.assertIn('liveSyncDuration:1.5,liveMaxLatencyDuration:6', result)
         self.assertIn('width:100%;height:auto;max-height:max(1px,calc(100vh - 18rem));object-fit:contain', result)
         self.assertIn('"playing"', result)
         self.assertIn('"heartbeat"', result)
@@ -283,7 +288,7 @@ class DirectStreamTest(unittest.TestCase):
 
         module = MagicMock()
         module.www_path.return_value = '/hls.js'
-        module.get_config_value.return_value = False
+        module.get_config_value.side_effect = {'video_live_buffer': 2.25, 'video_show_ws_chat': False}.__getitem__
         with patch('gdo.video.method.stream.module_video.instance', return_value=module), \
              patch('gdo.video.method.stream.href', side_effect=lambda _module, method, *_args: '/' + method):
             html = stream().render_page().render_html()
@@ -300,9 +305,9 @@ class DirectStreamTest(unittest.TestCase):
             const window = {addEventListener(){}};
             const Hls = window.Hls = class {
                 static isSupported(){return true;}
-                constructor({liveSyncDurationCount, liveMaxLatencyDurationCount, maxLiveSyncPlaybackRate}){
-                    assert.equal(liveSyncDurationCount, 3);
-                    assert.equal(liveMaxLatencyDurationCount, 6);
+                constructor({liveSyncDuration, liveMaxLatencyDuration, maxLiveSyncPlaybackRate}){
+                    assert.equal(liveSyncDuration, 2.25);
+                    assert.equal(liveMaxLatencyDuration, 6);
                     assert.equal(maxLiveSyncPlaybackRate, 1.1);
                 }
                 loadSource(playlist){assert.equal(playlist, '/stream_asset');}
