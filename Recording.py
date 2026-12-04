@@ -25,8 +25,9 @@ class Recording:
         atexit.register(self.stop)
 
     def active(self):
-        with self.lock:
-            return self.process is not None and self.process.poll() is None
+        # A status snapshot must not wait for startup, shutdown, or MP4 remuxing.
+        process = self.process
+        return process is not None and process.poll() is None
 
     @staticmethod
     def pulse_default(kind, session_user):

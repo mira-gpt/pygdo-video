@@ -12,6 +12,21 @@ from gdo.video.Recording import Recording
 
 
 class RecordingTest(unittest.TestCase):
+    def test_active_is_a_nonblocking_process_snapshot(self):
+        recorder = Recording()
+        with patch.object(recorder, 'lock') as lock:
+            lock.__enter__.side_effect = AssertionError('status must not lock')
+            self.assertFalse(recorder.active())
+            process = MagicMock()
+            recorder.process = process
+            try:
+                process.poll.return_value = None
+                self.assertTrue(recorder.active())
+                process.poll.return_value = 1
+                self.assertFalse(recorder.active())
+            finally:
+                recorder.process = None
+
     def test_filename_has_timestamp_and_safe_optional_title(self):
         with patch('gdo.video.Recording.datetime') as clock:
             clock.now.return_value = datetime(2026, 11, 30, 4, 7, 3)
