@@ -1,6 +1,6 @@
 import unittest
 from collections import deque
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from gdo.video.MicTicker import MicTicker, TickerScroll, ticker_finished, ticker_offset
 
@@ -16,12 +16,14 @@ class MicTickerTest(unittest.TestCase):
         self.assertEqual(MicTicker.MAX_PENDING - 1, len(MicTicker._queue))
 
     def setUp(self):
+        MicTicker.set_translation_target(None)
         MicTicker._queue = deque()
         MicTicker._current = None
         MicTicker._started = 0
         MicTicker._last_song = None
 
     def tearDown(self):
+        MicTicker.set_translation_target(None)
         MicTicker._queue.clear()
         MicTicker._current = None
         MicTicker._started = 0
@@ -98,3 +100,52 @@ class MicTickerTest(unittest.TestCase):
         DesktopOverlay()._read_overlay_events(process)
         self.assertEqual(song, MicTicker.last_song())
         self.assertEqual(('two', 11), MicTicker.snapshot(11))
+
+
+class TickerTranslationTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        MicTickerTest.setUp(self)
+        self.addCleanup(MicTickerTest.tearDown, self)
+
+    async def test_transcript_and_repeated_ticker_items_share_one_batch(self):
+        from gdo.translate.GTranslate import GTranslate, Translation
+        from gdo.video.module_video import module_video
+        song = ('Artist', 'Title', None)
+        MicTicker.set_translation_target('pl')
+        MicTicker.enqueue('Now playing', repeats=2, song=song)
+        MicTicker.enqueue('Five minutes left')
+        self.assertEqual('', MicTicker.transcript_for_display('older', now=1))
+        self.assertEqual('', MicTicker.transcript_for_display('Guten Tag', now=2))
+        self.assertEqual('', MicTicker.snapshot(2)[0])
+        batch = MicTicker.translation_batch(2)
+        self.assertEqual(('pl', ('Guten Tag', 'Now playing', 'Five minutes left')), batch[1:])
+        with patch.object(GTranslate, 'translate_many', return_value=[
+            Translation('Dzień dobry', 'de'), Translation('Teraz gramy', 'en'), Translation('Zostało pięć minut', 'en'),
+        ]) as translate:
+            await module_video.translate_ticker_batch(*batch, 'test-key')
+        translate.assert_awaited_once_with(batch[2], target='pl', api_key='test-key')
+        self.assertEqual('Dzień dobry', MicTicker.transcript_for_display('Guten Tag', now=3))
+        self.assertEqual(('Teraz gramy', 3), MicTicker.snapshot(3))
+        MicTicker.shown(3)
+        self.assertEqual(song, MicTicker.last_song())
+        self.assertTrue(MicTicker.finish(3))
+        self.assertEqual(('Teraz gramy', 4), MicTicker.snapshot(4))
+        self.assertTrue(MicTicker.finish(4))
+        self.assertEqual(('Zostało pięć minut', 5), MicTicker.snapshot(5))
+        self.assertIsNone(MicTicker.translation_batch(5))
+
+    async def test_failure_falls_back_and_stale_language_result_is_discarded(self):
+        from gdo.translate.GTranslate import GTranslate, GTranslateError
+        from gdo.video.module_video import module_video
+        MicTicker.set_translation_target('pl')
+        MicTicker.enqueue('Original')
+        stale = MicTicker.translation_batch()
+        MicTicker.set_translation_target('de')
+        MicTicker.finish_translation(stale[0], stale[2], ['Stale'])
+        self.assertEqual('', MicTicker.snapshot(1)[0])
+        batch = MicTicker.translation_batch()
+        with (patch.object(GTranslate, 'translate_many', side_effect=GTranslateError('fixture')),
+              patch('gdo.base.Logger.Logger.warning')):
+            await module_video.translate_ticker_batch(*batch, 'test-key')
+        self.assertEqual(('Original', 2), MicTicker.snapshot(2))
+        self.assertIsNone(MicTicker.translation_batch())

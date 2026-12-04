@@ -91,6 +91,7 @@ class module_video(GDO_Module):
             GDT_Bool('video_thoughts_overlay').not_null().initial('0').tooltip('tt_video_thoughts_overlay'),
             GDT_Bool('video_thoughts_audio').not_null().initial('0').tooltip('tt_video_thoughts_audio'),
             GDT_Bool('video_thoughts_translate').not_null().initial('0').tooltip('tt_video_thoughts_translate'),
+            GDT_Bool('video_ticker_translate').not_null().initial('0').tooltip('tt_video_ticker_translate'),
         ]
 
     def temp_media_dir(self, kind: Literal['image', 'video']) -> Path:
@@ -125,6 +126,7 @@ class module_video(GDO_Module):
         Application.EVENTS.add_timer_async(1, self.video_timer_tick, Application.EVENTS.FOREVER)
         Application.EVENTS.add_timer_async(2, self.commentary_tick, Application.EVENTS.FOREVER)
         Application.EVENTS.add_timer_async(.25, self.thought_speech_tick, Application.EVENTS.FOREVER)
+        Application.EVENTS.add_timer_async(.25, self.ticker_translation_tick, Application.EVENTS.FOREVER)
         Application.EVENTS.add_timer_async(5, self.stream_presence_tick, Application.EVENTS.FOREVER)
         Application.EVENTS.add_timer_async(3, self.codex_activity_tick, Application.EVENTS.FOREVER)
         Application.EVENTS.subscribe('audio_speech_start', self.on_speech_start)
@@ -175,7 +177,7 @@ class module_video(GDO_Module):
                 and self.get_config_value('video_thoughts_overlay')
                 and self.get_config_value('video_thoughts_audio') and worker):
             language = audio.get_config_val('audio_microphone_language') or 'en'
-            worker.announce(Trans.tiso2(language, 'mira_current_song_playing', (artist, title)))
+            worker.announce(Trans.tiso2(language, 'mira_current_song_playing', (artist, title)), language)
 
     async def on_mic_language_changed(self, module, field):
         connector = getattr(self, 'connector', None)
@@ -241,8 +243,7 @@ class module_video(GDO_Module):
             url_phrase = Trans.tiso2(language or 'en', 'mira_audio_some_url') if enabled else 'a link'
             smile_phrase = Trans.tiso2(language or 'en', 'mira_audio_emoji_smile') if enabled else 'smile'
             worker.set_audio(enabled, url_phrase, smile_phrase, language or 'en')
-            translate = ModuleLoader.instance().get_module('translate')
-            translate_enabled = bool(self.get_config_value('video_thoughts_translate') and translate and translate.is_enabled())
+            translate_enabled = bool(self.get_config_value('video_thoughts_translate'))
             base = mira.get_config_val('mira_ticker_baselang') if mira else 'en'
             worker.set_translation(translate_enabled, base or 'en', self.current_mic_language() or 'en')
             if new_worker:
@@ -268,23 +269,75 @@ class module_video(GDO_Module):
             if pending := worker.next_translation():
                 self._thought_translate_task = asyncio.create_task(self.translate_thought(worker, *pending))
 
-    async def translate_thought(self, worker, original, config, generation):
+    async def ticker_translation_tick(self):
+        from gdo.base.Application import Application
+        from gdo.base.ModuleLoader import ModuleLoader
+        from gdo.video.MicTicker import MicTicker
+        if not Application.IS_DOG:
+            return
+        target = key = None
+        if self.get_config_value('video_ticker_translate'):
+            loader = ModuleLoader.instance()
+            translate = loader.get_module('translate')
+            mira = loader.get_module('mira')
+            if translate and translate.is_enabled() and mira and mira.is_enabled():
+                key = translate.cfg_google_api_key()
+                if key:
+                    target = mira.get_config_val('mira_ticker_baselang') or 'en'
+        MicTicker.set_translation_target(target)
+        task = getattr(self, '_ticker_translate_task', None)
+        if target and (not task or task.done()) and (batch := MicTicker.translation_batch()):
+            self._ticker_translate_task = asyncio.create_task(self.translate_ticker_batch(*batch, key))
+
+    @staticmethod
+    async def translate_ticker_batch(generation, target, originals, api_key):
+        from gdo.base.Logger import Logger
+        from gdo.translate.GTranslate import GTranslate, GTranslateError
+        from gdo.video.MicTicker import MicTicker
+        try:
+            translated = [item.text for item in await GTranslate.translate_many(originals, target=target, api_key=api_key)]
+        except GTranslateError:
+            Logger.warning('Ticker translation failed; displaying original text.')
+            translated = originals
+        MicTicker.finish_translation(generation, originals, translated)
+
+    async def translate_thought(self, worker, originals, config, generation):
+        ticker, spoken, ticker_source, speech_source = originals
+        ticker_language, speech_language = config
+        visible_job = (ticker, ticker_source, ticker_language) if worker.mode != 'stream' else None
+        speech_job = (spoken, speech_source, speech_language) if worker.audio_enabled else None
+        jobs = tuple(dict.fromkeys(job for job in (visible_job, speech_job) if job))
+        results = dict(zip(jobs, await asyncio.gather(*(self.translate_thought_text(*job) for job in jobs)), strict=True))
+        worker.publish_translation(results.get(visible_job), results.get(speech_job), generation)
+
+    @staticmethod
+    async def translate_thought_text(original, source, target):
         from gdo.base.Logger import Logger
         from gdo.base.ModuleLoader import ModuleLoader
+        if source == target:
+            return original
+        module = ModuleLoader.instance().get_module('translate')
+        if not module or not module.is_enabled():
+            Logger.warning('Thought translation unavailable; untranslated output suppressed.')
+            return None
         from gdo.translate.GTranslate import GTranslate, GTranslateError
-        base, target = config
         try:
-            if base == target:
-                translated = original
-            else:
-                module = ModuleLoader.instance().get_module('translate')
-                translated = (await GTranslate.translate(original, source=base, target=target,
-                                                        api_key=module.cfg_google_api_key())).text
+            translated = (await GTranslate.translate(original, source=source, target=target,
+                                                    api_key=module.cfg_google_api_key())).text
             if not translated.strip():
                 raise GTranslateError('Empty translation')
-            worker.publish_translation(original, translated, generation)
-        except (GTranslateError, AttributeError, TypeError, ValueError):
-            Logger.warning('Thought translation failed; ticker and speech suppressed.')
+            return translated
+        except GTranslateError:
+            Logger.warning('Thought translation failed; untranslated output suppressed.')
+            return None
+
+    async def translate_movie_caption(self, text, source):
+        from gdo.base.ModuleLoader import ModuleLoader
+        if not self.get_config_value('video_thoughts_translate'):
+            return text
+        mira = ModuleLoader.instance().get_module('mira')
+        target = (mira.get_config_val('mira_ticker_baselang') if mira else None) or 'en'
+        return await self.translate_thought_text(text, source, target)
 
     def cancel_thought_prefetch(self):
         tasks = [task for task in getattr(self, '_thought_speech_tasks', []) if not task.done()]
@@ -403,7 +456,7 @@ class module_video(GDO_Module):
         CommentaryTicker.clear()
         self._movie_task = asyncio.create_task(run_movie(
             audio.get_config_val('audio_microphone_session_user'),
-            self.current_mic_language() or 'de'))
+            self.current_mic_language() or 'de', self.translate_movie_caption))
         def finished(task):
             if not task.cancelled() and (error := task.exception()):
                 from gdo.base.Logger import Logger

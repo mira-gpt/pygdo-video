@@ -7,6 +7,9 @@ LANGUAGE_SECONDS = 4.0
 def warning_texts():
     from gdo.audio.language import LANGUAGES
     from gdo.base.Trans import Trans
+    from gdo.video.MicTicker import MicTicker
+    if target := MicTicker.translation_target():
+        return [Trans.tiso2(target, 'video_mic_no_gain')]
     return [Trans.tiso2(iso, 'video_mic_no_gain') for iso in LANGUAGES]
 
 

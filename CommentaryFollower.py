@@ -114,13 +114,16 @@ class CommentaryFollower(Thread):
                 self.translation_queue.clear()
                 self.translation_generation += 1
 
-    def set_translation(self, enabled, base='en', target='en'):
-        config = (base, target) if enabled else None
+    def set_translation(self, enabled, ticker_language='en', speech_language='en'):
+        config = (ticker_language, speech_language) if enabled else None
         with self.mode_lock:
             if config != self.translation_config:
+                previous = self.translation_config
                 self.translation_config = config
                 self.translation_queue.clear()
                 self.translation_generation += 1
+                if self.mode in LIVE_MODES and (previous is None or config is None or previous[0] != config[0]):
+                    CommentaryTicker.clear()
 
     def next_translation(self):
         with self.mode_lock:
@@ -128,16 +131,16 @@ class CommentaryFollower(Thread):
                 return self.translation_queue.popleft(), self.translation_config, self.translation_generation
             return None
 
-    def publish_translation(self, original, translated, generation):
+    def publish_translation(self, ticker, spoken, generation):
         with self.mode_lock:
             if generation != self.translation_generation or self.mode not in LIVE_MODES or self.stop_event.is_set():
                 return False
-            if self.mode != 'stream':
-                for part in textwrap.wrap(original, width=300):
+            if self.mode != 'stream' and ticker:
+                for part in textwrap.wrap(ticker, width=300):
                     CommentaryTicker.set(part)
-            if self.audio_enabled:
+            if self.audio_enabled and spoken:
                 self.speech_queue.extend(speech_sentences(speech_filter(
-                    translated, self.audio_url_phrase, self.audio_smile_phrase, self.audio_language)))
+                    spoken, self.audio_url_phrase, self.audio_smile_phrase, self.audio_language)))
             return True
 
     def accept_commentary(self, text):
@@ -146,7 +149,7 @@ class CommentaryFollower(Thread):
                 return
             ticker, spoken = commentary_pair(text)
             if self.translation_config:
-                self.translation_queue.append(ticker)
+                self.translation_queue.append((ticker, spoken, 'en', 'auto' if spoken != ticker else 'en'))
             else:
                 if self.mode != 'stream':
                     for part in textwrap.wrap(ticker, width=300):
@@ -176,11 +179,14 @@ class CommentaryFollower(Thread):
             self.translation_queue.clear()
             self.translation_generation += 1
 
-    def announce(self, text):
+    def announce(self, text, language='auto'):
         """Queue an opted-in announcement through the existing ticker and speech path."""
         with self.mode_lock:
             if not self.audio_enabled or self.mode not in LIVE_MODES or self.mode == 'stream' or self.stop_event.is_set():
                 return False
+            if self.translation_config:
+                self.translation_queue.append((text, text, language, language))
+                return True
             for part in textwrap.wrap(text, width=300):
                 CommentaryTicker.set(part)
             self.speech_queue.extend(speech_sentences(speech_filter(

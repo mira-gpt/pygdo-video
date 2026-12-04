@@ -8,9 +8,16 @@ class MicTicker:
     _lock = threading.Lock()
     _queue = deque()
     _current = None
+    _current_text = ''
     _started = 0.0
     _last_song = None
     MAX_PENDING = 64
+    _target = None
+    _generation = 0
+    _translated = {}
+    _transcript = ('', 0.0)
+    MAX_BATCH = 16
+    TRANSLATION_CACHE_SIZE = 256
 
     @classmethod
     def enqueue(cls, text, repeats=1, *, song=None):
@@ -28,9 +35,64 @@ class MicTicker:
         now = time.monotonic() if now is None else now
         with cls._lock:
             if cls._current is None and cls._queue:
+                original = cls._queue[0][0]
+                if cls._target and original not in cls._translated:
+                    return '', cls._started
                 cls._current = cls._queue.popleft()
+                cls._current_text = cls._translated.get(original, original)
                 cls._started = now
-            return cls._current[0] if cls._current else '', cls._started
+            return cls._current_text if cls._current else '', cls._started
+
+    @classmethod
+    def set_translation_target(cls, target):
+        with cls._lock:
+            if target != cls._target:
+                cls._target = target
+                cls._generation += 1
+                cls._translated.clear()
+                cls._transcript = ('', 0.0)
+
+    @classmethod
+    def translation_target(cls):
+        with cls._lock:
+            return cls._target
+
+    @classmethod
+    def transcript_for_display(cls, text, now=None):
+        """Offer only the latest visible transcript; never translate in a renderer thread."""
+        with cls._lock:
+            if not cls._target:
+                return text
+            now = time.monotonic() if now is None else now
+            text = ' '.join(text.replace('\x00', '').split())[:300]
+            cls._transcript = (text, now)
+            return cls._translated.get(text, '')
+
+    @classmethod
+    def translation_batch(cls, now=None):
+        now = time.monotonic() if now is None else now
+        with cls._lock:
+            if not cls._target:
+                return None
+            transcript, shown_at = cls._transcript
+            texts = dict.fromkeys(text for text, _ in cls._queue if text not in cls._translated)
+            if transcript and now - shown_at < 1 and transcript not in cls._translated:
+                # Reserve one slot for the latest transcript even during a backlog.
+                texts = {transcript: None} | texts
+            if texts:
+                return cls._generation, cls._target, tuple(texts)[:cls.MAX_BATCH]
+            return None
+
+    @classmethod
+    def finish_translation(cls, generation, originals, translations):
+        with cls._lock:
+            if generation != cls._generation:
+                return
+            for original, translated in zip(originals, translations, strict=True):
+                clean = ' '.join(translated.replace('\x00', '').split())[:300]
+                cls._translated[original] = clean or original
+            while len(cls._translated) > cls.TRANSLATION_CACHE_SIZE:
+                del cls._translated[next(iter(cls._translated))]
 
     @classmethod
     def _remember_song(cls):

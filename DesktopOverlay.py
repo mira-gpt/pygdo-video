@@ -432,7 +432,10 @@ class DesktopOverlay:
                 text_updated = MicrophoneMeter.transcription_text_timestamp()
                 from gdo.video.MicWarning import warning_texts
                 from gdo.video.MicTicker import MicTicker
+                from gdo.video.TranscriptFade import transcript_alpha
                 ticker, ticker_started = MicTicker.snapshot()
+                if not ticker and transcription == 'on' and transcript_alpha(time.monotonic(), text_updated):
+                    text = MicTicker.transcript_for_display(text)
                 with self.lock:
                     if stop.is_set() or self._mic_stop is not stop or not self.is_running():
                         return

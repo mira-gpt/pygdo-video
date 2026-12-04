@@ -38,15 +38,18 @@ class MicrophoneLevel:
         draw = ImageDraw.Draw(frame)
         draw.rectangle((left, top, right, min(height - 1, top + 24)), fill=(16, 16, 16),
                        outline=(255, 35, 35) if self.liveshow else (220, 220, 220), width=2 if self.liveshow else 1)
+        now = time.monotonic()
+        ticker, ticker_started = MicTicker.snapshot(now)
+        warning = self.warning.update(status, level, now, warning_texts())
+        alpha = transcript_alpha(now, updated) if transcription == 'on' and text else 1.0
+        if not ticker and not warning and alpha:
+            text = MicTicker.transcript_for_display(text if transcription == 'on' else '', now)
         placeholder = stt_placeholder(language)
         label = (text or placeholder) if transcription == 'on' else {'off': '----', 'starting': 'starting...', 'error': 'STT error'}.get(transcription, stt_placeholder(None))
-        alpha = transcript_alpha(time.monotonic(), updated) if transcription == 'on' and text else 1.0
-        if alpha == 0:
+        if transcription == 'on' and (not text or alpha == 0):
             label, alpha = placeholder, 1.0
-        ticker, ticker_started = MicTicker.snapshot()
         if ticker:
             label, alpha = ticker, 1.0
-        warning = self.warning.update(status, level, time.monotonic(), warning_texts())
         if warning and not ticker:
             label, alpha = warning, 1.0
         label = label.replace('\n', ' ').replace('\r', ' ').replace('\x00', '')
@@ -54,7 +57,6 @@ class MicrophoneLevel:
         surface = Image.new('RGBA', (text_width, 13))
         text_draw = ImageDraw.Draw(surface)
         length = text_draw.textlength(label, font=self.font)
-        now = time.monotonic()
         ticker_done = False
         if ticker:
             offset, ticker_done = self.ticker_scroll.frame(ticker_started, now, length)

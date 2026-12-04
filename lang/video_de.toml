@@ -48,3 +48,5 @@ md_video_youtube = "YouTube-Sender steuern: start, stop oder status (Standard). 
 video_duck_volume_set = "Enten-Sprachlautstärke auf %s%% gesetzt."
 video_temp_folder = "Temporärer Medienordner"
 tt_video_temp_folder = "Vorhandener Basisordner für temporäre Bilder und Videos. Verwendet die Unterordner image/ und video/."
+cfg_video_ticker_translate = "Ticker unten rechts übersetzen"
+tt_video_ticker_translate = "Sendet Ticker-Nachrichten und angezeigten Mikrofontext an den Übersetzungsdienst, damit sie in der Tickersprache erscheinen. Schaltet die Transkription nicht ein."

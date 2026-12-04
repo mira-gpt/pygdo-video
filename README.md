@@ -247,8 +247,8 @@ After a Dog restart, issue `$live movie` again to start capture.
 
 `$live.show <speech-iso> <ticker-iso> <host> [title] [--channel=1]` configures
 show mode. The optional channel flag marks the current channel as live; all
-marked channels use the speech language. The ticker language is a hint, not an
-automatic translation. The title appears at the top center during the show.
+marked channels use the speech language. The ticker language is the target for
+the optional translations below. The title appears at the top center during the show.
 This command prepares the desktop overlay, 3D duck, spoken Thoughts and a
 level-only mic meter with transcription disabled. It starts the GDO direct
 stream (GL-Stream), capturing the configured monitor, the desktop audio mix
@@ -260,14 +260,22 @@ continues to change show mode without starting a stream.
 See [Audio and video preflight](#audio-and-video-preflight) to check which
 monitor and audio devices will be used before starting the show.
 
-`video_thoughts_translate` is off by default. When enabled with the optional
-`translate` module installed and enabled, show commentary is written in
-`mira_ticker_baselang`, then sent to Google Translate for speech in
-`audio_microphone_language`. Only after translation succeeds does the ticker
-show the original and speech receive the translation. A translation failure
-suppresses both and logs an error. If translation is disabled or the module is
-unavailable, the existing commentary behavior is used. Google Cloud Translation
-requires the translate module's API key and sends commentary to Google.
+`video_thoughts_translate` is off by default. When enabled, show commentary,
+announcements, and movie captions enter the bottom-left ticker only in
+`mira_ticker_baselang`.
+Spoken Thoughts use `audio_microphone_language` independently. Identical
+translation requests are reused; text already in the target language needs no
+request. If a translation fails or the provider is unavailable, the affected
+output is skipped instead of displaying or speaking untranslated text. This
+uses the `translate` module's Google Cloud API key and sends text to Google.
+
+`video_ticker_translate` independently opts the bottom-right ticker into
+Google translation **to** `mira_ticker_baselang`. Queued messages (including
+timers and now-playing labels) and the currently displayed mic transcript are
+deduplicated and sent together in one request per batch. The source language is
+auto-detected. On failure, the ticker shows the original text. This setting
+is off by default and does not turn on transcription or change speech. The
+microphone warning uses the existing locale string, without an API request.
 Selecting `show` requests the 3D duck and microphone meter overlays on; other
 modes request them off. `work` and `discuss` do not themselves control music or
 microphone routing. Outside the `$live.show` preset, the video connector must

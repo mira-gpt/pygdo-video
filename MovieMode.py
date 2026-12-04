@@ -12,7 +12,7 @@ from gdo.audio.stt import STTStream, WhisperPCMBackend
 from gdo.audio.turns import segment_speech
 
 
-async def run_movie(session_user, language):
+async def run_movie(session_user, language, translate_caption=None):
     from gdo.mira.util import send_to_mira
     backend = shared_qwen_backend(language)
     command = audio_session_command(['pactl', 'get-default-sink'], session_user)
@@ -32,7 +32,9 @@ async def run_movie(session_user, language):
     async def emit(event):
         if event.text.strip():
             line = ' '.join(event.text.replace('\x00', ' ').split())
-            for part in textwrap.wrap(line, width=300):
+            if translate_caption:
+                line = await translate_caption(line, language)
+            for part in textwrap.wrap(line or '', width=300):
                 CommentaryTicker.set(part)
             data = json.dumps({'dialogue': event.text[:2048]}, ensure_ascii=False)
             await asyncio.to_thread(send_to_mira,

@@ -16,8 +16,9 @@ class MovieTests(unittest.IsolatedAsyncioTestCase):
         delivered = asyncio.Event()
         stopped = asyncio.Event()
         loop = asyncio.get_running_loop()
+        translate = AsyncMock(return_value='Dialog filmowy')
         def receive(payload, **options):
-            self.assertEqual('Film dialogue', MovieMode.CommentaryTicker.snapshot()[0])
+            self.assertEqual('Dialog filmowy', MovieMode.CommentaryTicker.snapshot()[0])
             self.assertIn('--live=movie', payload)
             self.assertIn('"dialogue": "Film dialogue"', payload)
             loop.call_soon_threadsafe(delivered.set)
@@ -33,11 +34,12 @@ class MovieTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(MovieMode, 'capture_pulse', capture), \
                 patch.object(asyncio, 'create_subprocess_exec', AsyncMock(return_value=proc)), \
                 patch('gdo.mira.util.send_to_mira', receive):
-            task = asyncio.create_task(MovieMode.run_movie(None, 'de'))
+            task = asyncio.create_task(MovieMode.run_movie(None, 'de', translate))
             module._movie_task = task
             try:
                 await asyncio.wait_for(delivered.wait(), 2)
             finally:
                 await module.stop_movie()
         qwen.assert_called_once_with('de')
+        translate.assert_awaited_once_with('Film dialogue', 'de')
         self.assertTrue(stopped.is_set())
