@@ -236,6 +236,10 @@ transcription, or chat announcement. Entering this mode stops Dog's YouTube
 sender and virtual-camera output; it doesn't control streams started in other
 apps. Start and stop the direct stream explicitly with `$video.stream_control 1|0`.
 The direct stream still captures the configured desktop and audio sources.
+Direct HLS requires AMD H.264 hardware encoding through FFmpeg's `h264_vaapi`.
+The desktop/audio session user must be able to open the AMD DRM render node.
+There is no software fallback; this requirement does not apply to recordings
+or the YouTube sender.
 
 `$live movie` (owner only) marks events `--live=movie`. It
 transcribes the **default desktop output mix** (including other

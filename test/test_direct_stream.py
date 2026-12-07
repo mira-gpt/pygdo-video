@@ -148,23 +148,33 @@ class DirectStreamTest(unittest.TestCase):
             self.assertTrue(require_stream_access())
             current.assert_not_called()
 
-    def test_command_captures_both_audio_sources_once(self):
+    @patch('gdo.video.DirectStream.amd_render_device', return_value='/dev/dri/renderD129')
+    def test_command_captures_both_audio_sources_once(self, _device):
         command = DirectStream.command(':0.0', 'speaker', 'mic', Path('/tmp/example'))
         self.assertIn('speaker.monitor', command)
         self.assertIn('mic', command)
         self.assertIn('amix=inputs=2', command[command.index('-filter_complex') + 1])
-        self.assertEqual('pad=ceil(iw/2)*2:ceil(ih/2)*2', command[command.index('-vf') + 1])
+        self.assertEqual('/dev/dri/renderD129', command[command.index('-vaapi_device') + 1])
+        self.assertEqual('pad=ceil(iw/2)*2:ceil(ih/2)*2,format=nv12,hwupload',
+                         command[command.index('-vf') + 1])
+        self.assertEqual('h264_vaapi', command[command.index('-c:v') + 1])
         self.assertEqual('4M', command[command.index('-b:v') + 1])
         self.assertEqual('1', command[command.index('-hls_time') + 1])
         self.assertEqual('8', command[command.index('-hls_list_size') + 1])
-        for flag in ('-g', '-keyint_min'):
-            self.assertEqual(command[command.index('-framerate') + 1], command[command.index(flag) + 1])
+        self.assertEqual(command[command.index('-framerate') + 1], command[command.index('-g') + 1])
+        for flag in ('-bf', '-idr_interval'):
+            self.assertEqual('0', command[command.index(flag) + 1])
         self.assertIn('/video.stream_asset.html?_asset=', command)
         self.assertIn('/demo/video.stream_asset.html?_asset=', DirectStream.command(':0', 'speaker', 'mic', Path('/tmp/example'), '/demo/'))
         with self.assertRaises(ValueError):
             DirectStream.command('http://example', 'speaker', 'mic', Path('/tmp/example'))
         with self.assertRaises(ValueError):
             DirectStream.command(':0', 'speaker', 'mic', Path('/tmp/example'), '//other-host/')
+
+    @patch('gdo.video.DirectStream.Path.glob', return_value=[])
+    def test_command_requires_an_amd_render_device(self, _nodes):
+        with self.assertRaisesRegex(RuntimeError, 'requires an AMD VAAPI render device'):
+            DirectStream.command(':0', 'speaker', 'mic', Path('/tmp/example'))
 
     def test_stream_controls_are_admin_only_and_queue_to_dog(self):
         from gdo.video.method.stream import stream
@@ -426,8 +436,9 @@ class StreamPresenceTest(unittest.IsolatedAsyncioTestCase):
         module.direct_stream.start.assert_not_called()
 
 
-@unittest.skipUnless(os.environ.get('PYGDO_STREAM_SYNTHETIC_TEST') == '1' and shutil.which('ffmpeg'),
-                     'synthetic ffmpeg integration test is opt-in')
+@unittest.skipUnless(os.environ.get('PYGDO_STREAM_SYNTHETIC_TEST') == '1'
+                     and shutil.which('ffmpeg') and shutil.which('ffprobe'),
+                     'synthetic AMD VAAPI integration test is opt-in')
 class DirectStreamSyntheticTest(unittest.TestCase):
     def test_synthetic_hls_is_shared_and_stop_withdraws_it(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -437,8 +448,8 @@ class DirectStreamSyntheticTest(unittest.TestCase):
 
             def command(display, sink, source, directory, web_root, geometry):
                 args = production_command(display, sink, source, directory, web_root, geometry)
-                return [*args[:4],
-                        '-re', '-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=10',
+                return [*args[:args.index('x11grab') - 1],
+                        '-re', '-f', 'lavfi', '-i', 'testsrc=size=1920x1080:rate=10,format=bgr0',
                         '-re', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=8000',
                         '-re', '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=8000',
                         *args[args.index('-filter_complex'):]]
@@ -450,19 +461,36 @@ class DirectStreamSyntheticTest(unittest.TestCase):
                     manager.start(':0', None)
                     deadline = time.monotonic() + 8
                     playlist = None
+                    segments = []
                     while time.monotonic() < deadline and manager.active():
                         playlist = active_asset(root, 'index.m3u8')
                         if playlist:
-                            break
+                            contents = playlist.read_text()
+                            segments = [line.rsplit('=', 1)[1] for line in contents.splitlines()
+                                        if line.startswith('/video.stream_asset')]
+                            if len(segments) >= 2:
+                                break
                         time.sleep(.1)
                     self.assertIsNotNone(playlist)
-                    contents = playlist.read_text()
+                    self.assertGreaterEqual(len(segments), 2)
                     self.assertIn('#EXT-X-TARGETDURATION:1\n', contents)
                     self.assertIn('#EXTINF:1.000000,', contents)
                     self.assertIn('#EXT-X-INDEPENDENT-SEGMENTS', contents)
                     self.assertIn('/video.stream_asset.html?_asset=segment_', contents)
-                    name = next(line.rsplit('=', 1)[1] for line in contents.splitlines() if line.startswith('/video.stream_asset'))
-                    self.assertIsNotNone(active_asset(root, name))
+                    for name in segments[:2]:
+                        path = active_asset(root, name)
+                        self.assertIsNotNone(path)
+                        probe = subprocess.check_output(
+                            ['ffprobe', '-v', 'error', '-show_streams', '-show_packets', '-of', 'json', str(path)],
+                            text=True, timeout=5)
+                        data = json.loads(probe)
+                        streams = {stream['codec_type']: stream for stream in data['streams']}
+                        video = streams['video']
+                        self.assertEqual(('h264', 1920, 1080, '10/1'),
+                                         (video['codec_name'], video['width'], video['height'], video['r_frame_rate']))
+                        self.assertEqual('aac', streams['audio']['codec_name'])
+                        first = next(packet for packet in data['packets'] if packet['stream_index'] == video['index'])
+                        self.assertIn('K', first['flags'])
                 finally:
                     manager.stop()
             self.assertIsNone(active_asset(root, 'index.m3u8'))

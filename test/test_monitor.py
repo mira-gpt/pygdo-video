@@ -21,7 +21,8 @@ class MonitorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             monitor_geometry(':0.0', 0)
 
-    def test_capture_commands_use_selected_rectangle(self):
+    @patch('gdo.video.DirectStream.amd_render_device', return_value='/dev/dri/renderD128')
+    def test_capture_commands_use_selected_rectangle(self, _device):
         geometry = (1920, 1080, 1920, 0)
         expected = ['-video_size', '1920x1080', '-i', ':0.0+1920,0']
         self.assertEqual(expected, capture_input(':0.0', geometry))

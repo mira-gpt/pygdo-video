@@ -17,6 +17,18 @@ SEGMENT_SECONDS = 1
 PLAYLIST_SEGMENTS = 8
 
 
+def amd_render_device():
+    for node in sorted(Path('/sys/class/drm').glob('renderD*')):
+        try:
+            if (node / 'device/vendor').read_text(encoding='ascii').strip() == '0x1002':
+                device = Path('/dev/dri') / node.name
+                if device.is_char_device():
+                    return str(device)
+        except OSError:
+            continue
+    raise RuntimeError('Direct stream requires an AMD VAAPI render device')
+
+
 def process_start(pid):
     try:
         # The command name may contain spaces and parentheses.
@@ -69,12 +81,12 @@ class DirectStream:
             raise ValueError('Invalid web root for direct stream')
         gop = str(CAPTURE_FPS * SEGMENT_SECONDS)
         return ['ffmpeg', '-hide_banner', '-loglevel', 'error',
+                '-filter_threads', '2', '-vaapi_device', amd_render_device(),
                 '-f', 'x11grab', '-framerate', str(CAPTURE_FPS), *capture_input(display, geometry),
                 '-f', 'pulse', '-i', sink + '.monitor', '-f', 'pulse', '-i', source,
                 '-filter_complex', '[1:a][2:a]amix=inputs=2:duration=longest:normalize=0:weights=0.5 0.5[a]',
-                '-map', '0:v:0', '-map', '[a]', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2',
-                '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-pix_fmt', 'yuv420p',
-                '-g', gop, '-keyint_min', gop, '-sc_threshold', '0', '-b:v', '4M',
+                '-map', '0:v:0', '-map', '[a]', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2,format=nv12,hwupload',
+                '-c:v', 'h264_vaapi', '-g', gop, '-bf', '0', '-idr_interval', '0', '-b:v', '4M',
                 '-c:a', 'aac', '-b:a', '96k', '-f', 'hls', '-hls_time', str(SEGMENT_SECONDS),
                 '-hls_list_size', str(PLAYLIST_SEGMENTS),
                 '-hls_flags', 'delete_segments+temp_file+independent_segments',
