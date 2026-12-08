@@ -107,6 +107,9 @@ class module_video(GDO_Module):
     def gdo_user_settings(self) -> list[GDT]:
         return []
 
+    def gdo_init_gdts(self):
+        Connector.register(Video, is_text=False)
+
     def gdo_init(self):
         from gdo.video.YouTubeSender import YouTubeSender
         from gdo.video.VideoTimer import VideoTimer
@@ -119,7 +122,6 @@ class module_video(GDO_Module):
         self.recorder = Recording()
         self.direct_stream = DirectStream(Application.files_path('secret_video_stream'), Application.config('core.web_root') or '/')
         self.stream_presence = StreamPresence(Application.EVENTS.publish)
-        Connector.register(Video, is_text=False)
 
     def gdo_subscribe_events(self):
         from gdo.base.Application import Application
