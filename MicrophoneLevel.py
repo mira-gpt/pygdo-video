@@ -1,10 +1,10 @@
 """Display the local Dog microphone listener's level, not system-wide capture."""
 import time
 from PIL import Image, ImageDraw, ImageFont
-from gdo.video.TranscriptFade import transcript_alpha
+from gdo.video.TranscriptFade import mic_ticker_content, transcript_alpha
 from gdo.video.MicWarning import MicWarning, warning_texts
 from gdo.video.MicTicker import MicTicker, TickerScroll
-from gdo.video.TickerLayout import stt_placeholder, ticker_bounds
+from gdo.video.TickerLayout import ticker_bounds
 
 
 class MicrophoneLevel:
@@ -35,23 +35,18 @@ class MicrophoneLevel:
         width, height = frame.size
         left, right = ticker_bounds(width)
         top = max(0, height - 34)
-        draw = ImageDraw.Draw(frame)
-        draw.rectangle((left, top, right, min(height - 1, top + 24)), fill=(16, 16, 16),
-                       outline=(255, 35, 35) if self.liveshow else (220, 220, 220), width=2 if self.liveshow else 1)
         now = time.monotonic()
         ticker, ticker_started = MicTicker.snapshot(now)
         warning = self.warning.update(status, level, now, warning_texts())
-        alpha = transcript_alpha(now, updated) if transcription == 'on' and text else 1.0
-        if not ticker and not warning and alpha:
-            text = MicTicker.transcript_for_display(text if transcription == 'on' else '', now)
-        placeholder = stt_placeholder(language)
-        label = (text or placeholder) if transcription == 'on' else {'off': '----', 'starting': 'starting...', 'error': 'STT error'}.get(transcription, stt_placeholder(None))
-        if transcription == 'on' and (not text or alpha == 0):
-            label, alpha = placeholder, 1.0
-        if ticker:
-            label, alpha = ticker, 1.0
-        if warning and not ticker:
-            label, alpha = warning, 1.0
+        if not ticker and not warning and transcription == 'on' and text and transcript_alpha(now, updated):
+            text = MicTicker.transcript_for_display(text, now)
+        label, alpha = mic_ticker_content(now, transcription, text, updated, ticker, warning, language)
+        if not alpha:
+            return True
+        panel = Image.new('RGB', (right - left + 1, min(height - top, 25)), (16, 16, 16))
+        draw = ImageDraw.Draw(panel)
+        draw.rectangle((0, 0, panel.width - 1, panel.height - 1),
+                       outline=(255, 35, 35) if self.liveshow else (220, 220, 220), width=2 if self.liveshow else 1)
         label = label.replace('\n', ' ').replace('\r', ' ').replace('\x00', '')
         text_width = max(1, right - left - 8)
         surface = Image.new('RGBA', (text_width, 13))
@@ -63,16 +58,17 @@ class MicrophoneLevel:
             offset = int(offset)
         else:
             offset = int((now * 30) % (length + 40)) if length > text_width else 0
-        text_draw.text((-offset, 0), label, font=self.font, fill=(255, 255, 255, round(255 * alpha)))
-        frame.paste(surface, (left + 4, top + 2), surface)
+        text_draw.text((-offset, 0), label, font=self.font, fill=(255, 255, 255, 255))
+        panel.paste(surface, (4, 2), surface)
+        if status == 'on':
+            bar_width = max(0, int((right - left - 8) * min(1.0, level * 100)))
+            if bar_width:
+                draw.rectangle((4, 17, 4 + bar_width, 21), fill=(60, 225, 80))
+        mask = None if alpha == 1.0 else Image.new('L', panel.size, round(alpha * 255))
+        frame.paste(panel, (left, top), mask)
         if ticker:
             if ticker_done:
                 MicTicker.finish(ticker_started)
             else:
                 MicTicker.shown(ticker_started)
-        if status == 'on':
-            bar_left, bar_right = left + 4, right - 4
-            bar_width = max(0, int((bar_right - bar_left) * min(1.0, level * 100)))
-            if bar_width:
-                draw.rectangle((bar_left, top + 17, bar_left + bar_width, top + 21), fill=(60, 225, 80))
         return True

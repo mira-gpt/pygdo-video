@@ -2,7 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from PIL import Image
+from PIL import Image, ImageChops
 from gdo.base.Application import Application
 from gdo.base.Render import Mode
 from gdo.video.MicrophoneLevel import MicrophoneLevel
@@ -19,9 +19,35 @@ class MicrophoneLevelTest(unittest.TestCase):
     def test_transcript_fades_after_ten_seconds(self):
         from gdo.video.TranscriptFade import transcript_alpha
         self.assertEqual(1, transcript_alpha(110, 100))
-        self.assertAlmostEqual(.5, transcript_alpha(110.5, 100))
-        self.assertEqual(0, transcript_alpha(111, 100))
+        self.assertAlmostEqual(.5, transcript_alpha(110.35, 100))
+        self.assertEqual(0, transcript_alpha(110.7, 100))
         self.assertEqual(1, transcript_alpha(110.5, 105))
+
+    def test_speech_only_fades_the_whole_panel_but_queued_text_does_not(self):
+        from gdo.video.TickerLayout import ticker_bounds
+        overlay = MicrophoneLevel(liveshow=True)
+        original = (80, 90, 100)
+        left, _ = ticker_bounds(640)
+
+        def draw(now, queued=''):
+            frame = Image.new('RGB', (640, 360), original)
+            with (patch('gdo.audio.meter.MicrophoneMeter.snapshot', return_value=('on', .01)),
+                  patch('gdo.audio.meter.MicrophoneMeter.transcription_snapshot', return_value='on'),
+                  patch('gdo.audio.meter.MicrophoneMeter.transcription_text_snapshot', return_value='Hello'),
+                  patch('gdo.audio.meter.MicrophoneMeter.transcription_text_timestamp', return_value=100),
+                  patch('gdo.video.MicrophoneLevel.MicTicker.snapshot', return_value=(queued, 100)),
+                  patch('gdo.video.MicrophoneLevel.time.monotonic', return_value=now)):
+                overlay.draw(frame)
+            return frame
+
+        for pixel in ((left, 326), (left + 10, 342), (left + 110, 341)):
+            full = draw(110).getpixel(pixel)
+            mid = draw(110.35).getpixel(pixel)
+            self.assertNotEqual(original, full)
+            for value, before, after in zip(mid, full, original):
+                self.assertAlmostEqual(value, (before + after) / 2, delta=1)
+        self.assertIsNone(ImageChops.difference(draw(110.7), Image.new('RGB', (640, 360), original)).getbbox())
+        self.assertEqual((255, 35, 35), draw(110.7, 'Chat message').getpixel((left, 326)))
 
     def test_idle_transcription_label_uses_the_active_language(self):
         from gdo.video.TickerLayout import stt_placeholder

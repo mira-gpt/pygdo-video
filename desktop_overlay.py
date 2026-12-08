@@ -23,13 +23,14 @@ from DrawingProtocol import MAX_LINES, finger_lines, validate_line
 from MediaTransition import media_transition
 from LiveIndicator import indicator_text
 from CRTOff import crt_state
-from TranscriptFade import transcript_alpha
+from TranscriptFade import mic_ticker_content
 from MicWarning import MicWarning
 from MicTicker import TickerScroll
-from TickerLayout import ticker_bounds, next_message_x, COMMENTARY_SPEED, commentary_speed, stt_placeholder, ThoughtsFade
+from TickerLayout import ticker_bounds, next_message_x, COMMENTARY_SPEED, commentary_speed, ThoughtsFade, OpacityFade
 from AwayScreen import AwayScreen, HEADER
 from XCompositeDesktop import XCompositeDesktop
 from DuckStatus import volume_label
+from DuckHover import duck_hovered
 from StarWarsText import draw_line as draw_starwars_line
 
 
@@ -66,7 +67,8 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
     effect.stick()
     layers = LayerStack()
     show_state = {'liveshow': False, 'ticker_seen': None, 'ticker_ack': None, 'ticker_scroll': TickerScroll(),
-                  'thoughts_scroll': TickerScroll(COMMENTARY_SPEED), 'thoughts_ack': None, 'thoughts_fade': ThoughtsFade()}
+                  'thoughts_scroll': TickerScroll(COMMENTARY_SPEED), 'thoughts_ack': None,
+                  'thoughts_fade': ThoughtsFade(), 'hover_fade': OpacityFade(initial=1.0)}
     ascii_state = {'window': None, 'generation': 0, 'stop': None}
 
     def stop_ascii():
@@ -162,6 +164,27 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
         context.set_source_rgba(0, 0, 0, 0)
         context.paint()
         context.set_operator(cairo.OPERATOR_OVER)
+        now = time.monotonic()
+        # This window has an empty input shape. Poll the root pointer rather
+        # than taking mouse events away from the underlying application.
+        duck = layers.get('duck')
+        duck_x = 245 if os.environ.get('MIRA_DUCK_POSITION') == 'center' else 506
+        # Lower the duck by 32 physical screen pixels at any scale.
+        duck_y = 187 + 32 * 360 / effect_height
+        pixbuf = None
+        hovering = False
+        if duck:
+            pixbuf = duck.get('frame') or (duck['open'] if duck['speaking'] and int(now * 6) % 2 else duck['closed'])
+            seat = widget.get_display().get_default_seat()
+            pointer = seat.get_pointer() if seat else None
+            if pointer:
+                pointer_screen, px, py = pointer.get_position_double()
+                _, x, y = widget.get_window().get_origin()
+                hovering = pointer_screen == screen and duck_hovered(
+                    (px, py), (x, y), (effect_width, effect_height),
+                    (duck_x, duck_y, pixbuf.get_width(), pixbuf.get_height()),
+                )
+        hover_alpha = show_state['hover_fade'].frame(not hovering, now)
         # Render in the same logical coordinate system at any desktop size.
         context.scale(effect_width / 640, effect_height / 360)
         context.set_source_rgb(1, .86, .18)
@@ -242,27 +265,24 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                 continue
             if key == 'duck':
                 context.save()
-                pixbuf = layer.get('frame') or (layer['open'] if layer['speaking'] and int(time.monotonic() * 6) % 2 else layer['closed'])
-                # Move the duck down by 32 physical screen pixels, even when
-                # the overlay is scaled from its 640x360 logical canvas.
-                duck_x = 245 if os.environ.get('MIRA_DUCK_POSITION') == 'center' else 506
-                Gdk.cairo_set_source_pixbuf(context, pixbuf, duck_x, 187 + 32 * 360 / effect_height)
-                context.paint()
+                if hover_alpha:
+                    Gdk.cairo_set_source_pixbuf(context, pixbuf, duck_x, duck_y)
+                    context.paint_with_alpha(hover_alpha)
                 language = layer.get('language', '')
                 labels = [label for label in (language.upper(), volume_label(layer.get('volume'))) if label]
-                for index, label in enumerate(labels):
+                for index, label in enumerate(labels if hover_alpha else ()):
                     layout = PangoCairo.create_layout(context)
                     layout.set_font_description(Pango.FontDescription('Sans Bold 10px'))
                     layout.set_text(label, -1)
                     text_width, text_height = layout.get_pixel_size()
-                    bottom = min(356, 187 + 32 * 360 / effect_height + 146)
+                    bottom = min(356, duck_y + 146)
                     context.move_to(min(640 - text_width - 4, duck_x + 146 - text_width),
                                     bottom - (len(labels) - index) * (text_height + 1))
                     PangoCairo.layout_path(context, layout)
-                    context.set_source_rgba(0, 0, 0, .95)
+                    context.set_source_rgba(0, 0, 0, .95 * hover_alpha)
                     context.set_line_width(3)
                     context.stroke_preserve()
-                    context.set_source_rgb(1, 1, 1)
+                    context.set_source_rgba(1, 1, 1, hover_alpha)
                     context.fill()
                 caption = layer['text'] if layer['speaking'] else layer.get('caption', '') if time.monotonic() < layer.get('caption_until', 0) else ''
                 if caption:
@@ -284,10 +304,12 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                 continue
             if key == 'thoughts':
                 mic_left, _ = ticker_bounds(640)
-                now = time.monotonic()
                 active = bool(layer.get('text'))
                 layer, alpha = show_state['thoughts_fade'].frame(layer if active else None, now)
+                alpha *= hover_alpha
                 if not alpha:
+                    if not hover_alpha:
+                        show_state['thoughts_scroll'].pause(now)
                     continue
                 commentary = layer['text']
                 sequence = layer.get('sequence')
@@ -339,12 +361,25 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                     print(json.dumps({'event': 'thoughts_finished', 'sequence': sequence}), flush=True)
                 continue
             if key == 'mic':
-                if layer['status'] == 'on' and time.monotonic() - layer['updated'] > 2:
+                if layer['status'] == 'on' and now - layer['updated'] > 2:
                     layer['status'] = 'unknown'
+                ticker = layer.get('ticker', '')
+                warning = layer['warning'].update(layer['status'], layer['level'], now, layer['warning_texts'])
+                label, alpha = mic_ticker_content(now, layer.get('transcription'), layer.get('text', ''),
+                                                  layer.get('text_updated', 0), ticker, warning, layer.get('language', ''))
+                alpha *= hover_alpha
+                if not alpha:
+                    if not hover_alpha:
+                        show_state['ticker_scroll'].pause(now)
+                    continue
                 context.set_source_rgba(.06, .06, .06, .9)
                 mic_left, mic_right = ticker_bounds(640)
                 mic_width = mic_right - mic_left
                 text_left, text_width_available = mic_left + 4, mic_width - 8
+                context.save()
+                context.rectangle(mic_left, 326, mic_width, 24)
+                context.clip()
+                context.push_group()
                 context.rectangle(mic_left, 326, mic_width, 24)
                 context.fill()
                 if show_state['liveshow']:
@@ -354,19 +389,6 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                     context.stroke()
                 context.set_source_rgb(1, 1, 1)
                 context.set_font_size(10)
-                state = layer.get('transcription')
-                language = layer.get('language', '')
-                placeholder = stt_placeholder(language)
-                label = (layer.get('text') or placeholder) if state == 'on' else {'off': '----', 'starting': 'starting...', 'error': 'STT error'}.get(state, stt_placeholder(None))
-                alpha = transcript_alpha(time.monotonic(), layer.get('text_updated', 0)) if state == 'on' and layer.get('text') else 1.0
-                if alpha == 0:
-                    label, alpha = placeholder, 1.0
-                ticker = layer.get('ticker', '')
-                if ticker:
-                    label, alpha = ticker, 1.0
-                warning = layer['warning'].update(layer['status'], layer['level'], time.monotonic(), layer['warning_texts'])
-                if warning and not ticker:
-                    label, alpha = warning, 1.0
                 label = label.replace('\n', ' ').replace('\r', ' ').replace('\x00', '')
                 context.save()
                 context.rectangle(text_left, 327, text_width_available, 13)
@@ -375,14 +397,13 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                 layout.set_font_description(Pango.FontDescription('Sans 10px'))
                 layout.set_text(label, -1)
                 text_width, _ = layout.get_pixel_size()
-                now = time.monotonic()
                 ticker_done = False
                 if ticker:
                     offset, ticker_done = show_state['ticker_scroll'].frame(layer['ticker_started'], now, text_width)
                 else:
                     offset = (now * 30) % (text_width + 40) if text_width > text_width_available else 0
                 context.move_to(text_left - offset, 327)
-                context.set_source_rgba(1, 1, 1, alpha)
+                context.set_source_rgb(1, 1, 1)
                 PangoCairo.show_layout(context, layout)
                 context.restore()
                 if ticker and show_state['ticker_seen'] != layer['ticker_started']:
@@ -395,6 +416,9 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                     context.set_source_rgb(.24, .88, .31)
                     context.rectangle(text_left, 342, text_width_available * min(1.0, layer['level'] * 100), 5)
                     context.fill()
+                context.pop_group_to_source()
+                context.paint_with_alpha(alpha)
+                context.restore()
                 continue
             if key == 'drawing':
                 context.save()

@@ -154,3 +154,7 @@ class TickerScroll:
                 self.offset += moving_time * self.speed
             self.last_frame = now
         return self.offset, self.elapsed >= self.min_duration and self.offset >= rendered_width
+
+    def pause(self, now):
+        """Keep the scroll position while the desktop element is hidden."""
+        self.last_frame = now

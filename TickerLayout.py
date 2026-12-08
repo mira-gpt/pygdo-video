@@ -6,20 +6,29 @@ COMMENTARY_MAX_SPEED = 120.0
 COMMENTARY_FADE_SECONDS = .7
 
 
-class ThoughtsFade:
-    def __init__(self):
-        self.content = None
+class OpacityFade:
+    def __init__(self, initial=0.0):
         self._changed = 0.0
-        self._from = 0.0
-        self._to = 0.0
+        self._from = initial
+        self._to = initial
 
-    def frame(self, content, now):
+    def frame(self, visible, now):
         until = self._changed + COMMENTARY_FADE_SECONDS
         progress = 1.0 if now >= until else max(0.0, now - self._changed) / COMMENTARY_FADE_SECONDS
         alpha = self._from + (self._to - self._from) * progress
-        target = 1.0 if content else 0.0
+        target = 1.0 if visible else 0.0
         if target != self._to:
             self._changed, self._from, self._to = now, alpha, target
+        return alpha
+
+
+class ThoughtsFade:
+    def __init__(self):
+        self.content = None
+        self._opacity = OpacityFade()
+
+    def frame(self, content, now):
+        alpha = self._opacity.frame(bool(content), now)
         if content:
             self.content = content
         elif not alpha:
