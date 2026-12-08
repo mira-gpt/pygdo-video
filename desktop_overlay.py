@@ -26,7 +26,7 @@ from CRTOff import crt_state
 from TranscriptFade import transcript_alpha
 from MicWarning import MicWarning
 from MicTicker import TickerScroll
-from TickerLayout import ticker_bounds, next_message_x, COMMENTARY_SPEED, commentary_speed, stt_placeholder
+from TickerLayout import ticker_bounds, next_message_x, COMMENTARY_SPEED, commentary_speed, stt_placeholder, ThoughtsFade
 from AwayScreen import AwayScreen, HEADER
 from XCompositeDesktop import XCompositeDesktop
 from DuckStatus import volume_label
@@ -65,7 +65,8 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
     effect.set_default_size(effect_width, effect_height)
     effect.stick()
     layers = LayerStack()
-    show_state = {'liveshow': False, 'ticker_seen': None, 'ticker_ack': None, 'ticker_scroll': TickerScroll(), 'thoughts_scroll': TickerScroll(COMMENTARY_SPEED), 'thoughts_ack': None}
+    show_state = {'liveshow': False, 'ticker_seen': None, 'ticker_ack': None, 'ticker_scroll': TickerScroll(),
+                  'thoughts_scroll': TickerScroll(COMMENTARY_SPEED), 'thoughts_ack': None, 'thoughts_fade': ThoughtsFade()}
     ascii_state = {'window': None, 'generation': 0, 'stop': None}
 
     def stop_ascii():
@@ -283,9 +284,15 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                 continue
             if key == 'thoughts':
                 mic_left, _ = ticker_bounds(640)
-                commentary = layer.get('text') or 'Mira: ...'
                 now = time.monotonic()
+                active = bool(layer.get('text'))
+                layer, alpha = show_state['thoughts_fade'].frame(layer if active else None, now)
+                if not alpha:
+                    continue
+                commentary = layer['text']
                 sequence = layer.get('sequence')
+                context.save()
+                context.push_group()
                 context.set_source_rgba(.06, .06, .06, .9)
                 context.rectangle(12, 326, mic_left - 20, 24)
                 context.fill()
@@ -304,7 +311,8 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                 scroll = show_state['thoughts_scroll']
                 scroll.speed = commentary_speed(layer.get('pending', 0))
                 scroll.min_duration = 6.0 * COMMENTARY_SPEED / scroll.speed
-                offset, done = scroll.frame(sequence, now, commentary_width) if sequence is not None else (0, False)
+                offset, done = (scroll.frame(sequence, now, commentary_width) if active
+                                else (scroll.offset, False)) if sequence is not None else (0, False)
                 context.move_to(16 - offset, 330)
                 context.set_source_rgb(1, 1, 1)
                 PangoCairo.show_layout(context, layout)
@@ -322,6 +330,9 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                     following.set_text(next_text, -1)
                     context.move_to(16 + x, 330)
                     PangoCairo.show_layout(context, following)
+                context.restore()
+                context.pop_group_to_source()
+                context.paint_with_alpha(alpha)
                 context.restore()
                 if done and show_state['thoughts_ack'] != sequence:
                     show_state['thoughts_ack'] = sequence
@@ -518,6 +529,7 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                 elif request.get('effect') == 'thoughts':
                     if request.get('remove') is True:
                         layers.remove('thoughts')
+                        show_state['thoughts_fade'] = ThoughtsFade()
                     else:
                         text = request.get('text', '')
                         sequence = request.get('sequence')

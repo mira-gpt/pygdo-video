@@ -1,8 +1,30 @@
-"""Shared bottom-right ticker geometry for both video renderers."""
+"""Shared ticker geometry and commentary visibility for both video renderers."""
 
 GOLDEN_SMALL = (3 - 5 ** 0.5) / 2
 COMMENTARY_SPEED = 60.0
 COMMENTARY_MAX_SPEED = 120.0
+COMMENTARY_FADE_SECONDS = .7
+
+
+class ThoughtsFade:
+    def __init__(self):
+        self.content = None
+        self._changed = 0.0
+        self._from = 0.0
+        self._to = 0.0
+
+    def frame(self, content, now):
+        until = self._changed + COMMENTARY_FADE_SECONDS
+        progress = 1.0 if now >= until else max(0.0, now - self._changed) / COMMENTARY_FADE_SECONDS
+        alpha = self._from + (self._to - self._from) * progress
+        target = 1.0 if content else 0.0
+        if target != self._to:
+            self._changed, self._from, self._to = now, alpha, target
+        if content:
+            self.content = content
+        elif not alpha:
+            self.content = None
+        return self.content, alpha
 
 
 def stt_placeholder(language):

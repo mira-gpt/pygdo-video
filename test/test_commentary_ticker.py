@@ -266,18 +266,52 @@ class CommentaryTickerTest(unittest.TestCase):
                     worker.stop()
                     worker.join(2)
 
+    def test_thoughts_fade_is_continuous_when_text_returns_mid_fade(self):
+        from gdo.video.TickerLayout import ThoughtsFade
+        fade = ThoughtsFade()
+        self.assertEqual((None, 0), fade.frame(None, 1))
+        self.assertEqual(('old', 0), fade.frame('old', 2))
+        self.assertEqual(('old', 1), fade.frame(None, 3))
+        text, alpha = fade.frame('new', 3.35)
+        self.assertEqual('new', text)
+        self.assertAlmostEqual(.5, alpha)
+        self.assertEqual(('new', 1), fade.frame('new', 4.1))
+
+    def test_virtual_overlay_fades_whole_panel_in_and_out(self):
+        from PIL import Image
+        from gdo.video.ThoughtsLayer import ThoughtsLayer
+        layer = ThoughtsLayer(live_mode='recording')
+        background = (116, 116, 116)
+
+        def render_at(now):
+            frame = Image.new('RGB', (640, 360), background)
+            with patch('gdo.video.ThoughtsLayer.time.monotonic', return_value=now), \
+                 patch('gdo.video.CodexActivity.CodexActivity.status', 'active'):
+                layer.draw(frame)
+            return frame
+
+        self.assertEqual(background, render_at(1).getpixel((13, 326)))
+        CommentaryTicker.set('Hello viewers')
+        self.assertEqual(background, render_at(2).getpixel((13, 326)))
+        fading_in = render_at(2.35)
+        self.assertAlmostEqual(66, fading_in.getpixel((20, 346))[0], delta=1)
+        self.assertEqual((16, 16, 16), render_at(2.7).getpixel((20, 346)))
+        CommentaryTicker.clear()
+        self.assertEqual((217, 51, 51), render_at(3).getpixel((13, 326)))
+        fading_out = render_at(3.35)
+        for x, y in ((13, 326), (20, 346)):
+            for first, last in zip(fading_in.getpixel((x, y)), fading_out.getpixel((x, y))):
+                self.assertAlmostEqual(first, last, delta=1)
+        self.assertEqual(background, render_at(3.7).getpixel((13, 326)))
+
     def test_virtual_overlay_hides_commentary_when_off(self):
         from PIL import Image
         from gdo.video.ThoughtsLayer import ThoughtsLayer
         CommentaryTicker.set('Hello viewers')
-        with patch('gdo.audio.meter.MicrophoneMeter.snapshot', return_value=('off', 0)), \
-             patch('gdo.audio.meter.MicrophoneMeter.transcription_snapshot', return_value='off'):
-            off = Image.new('RGB', (640, 360))
-            live = Image.new('RGB', (640, 360))
-            ThoughtsLayer(live_mode='off').draw(off)
-            ThoughtsLayer(live_mode='recording').draw(live)
-        self.assertNotEqual(off.tobytes(), live.tobytes())
-        self.assertNotEqual((0, 0, 0), live.getpixel((12, 326)))
+        frame = Image.new('RGB', (640, 360))
+        untouched = frame.tobytes()
+        ThoughtsLayer(live_mode='off').draw(frame)
+        self.assertEqual(untouched, frame.tobytes())
 
     def test_leaving_live_mode_clears_virtual_commentary(self):
         from gdo.video.VideoConnector import VideoConnector
