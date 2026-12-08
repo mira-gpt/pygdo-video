@@ -427,22 +427,20 @@ class DesktopOverlay:
                 wake.clear()
                 status, level = MicrophoneMeter.snapshot()
                 transcription = MicrophoneMeter.transcription_snapshot()
-                language = MicrophoneMeter.transcription_language()
                 text = MicrophoneMeter.transcription_text_snapshot()
                 text_updated = MicrophoneMeter.transcription_text_timestamp()
-                from gdo.video.MicWarning import warning_texts
                 from gdo.video.MicTicker import MicTicker
                 from gdo.video.TranscriptFade import transcript_alpha
                 ticker, ticker_started = MicTicker.snapshot()
-                if not ticker and transcription == 'on' and transcript_alpha(time.monotonic(), text_updated):
+                if not ticker and transcription == 'on' and text and transcript_alpha(time.monotonic(), text_updated):
                     text = MicTicker.transcript_for_display(text)
                 with self.lock:
                     if stop.is_set() or self._mic_stop is not stop or not self.is_running():
                         return
                     try:
                         self._send_payload({'effect': 'mic', 'status': status, 'level': level,
-                                            'transcription': transcription, 'language': language, 'text': text, 'text_updated': text_updated,
-                                            'warning_texts': warning_texts(), 'ticker': ticker, 'ticker_started': ticker_started})
+                                            'transcription': transcription, 'text': text, 'text_updated': text_updated,
+                                            'ticker': ticker, 'ticker_started': ticker_started})
                     except RuntimeError:
                         return
         finally:

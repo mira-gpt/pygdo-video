@@ -36,10 +36,6 @@ class ThoughtsFade:
         return self.content, alpha
 
 
-def stt_placeholder(language):
-    return f'STT: {language or "?"}'
-
-
 def commentary_speed(pending):
     """Add 10 pixels/second per waiting message, up to a readable cap."""
     return min(COMMENTARY_MAX_SPEED, COMMENTARY_SPEED + max(0, pending) * 10.0)

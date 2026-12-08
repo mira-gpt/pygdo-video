@@ -49,53 +49,22 @@ class MicrophoneLevelTest(unittest.TestCase):
         self.assertIsNone(ImageChops.difference(draw(110.7), Image.new('RGB', (640, 360), original)).getbbox())
         self.assertEqual((255, 35, 35), draw(110.7, 'Chat message').getpixel((left, 326)))
 
-    def test_idle_transcription_label_uses_the_active_language(self):
-        from gdo.video.TickerLayout import stt_placeholder
-        self.assertEqual('STT: en', stt_placeholder('en'))
-        self.assertEqual('STT: ko', stt_placeholder('ko'))
-        self.assertEqual('STT: ?', stt_placeholder(None))
-
-    def test_zero_warning_cycles_only_after_sustained_valid_zero(self):
-        from gdo.video.MicWarning import MicWarning
-        warning = MicWarning()
-        texts = ['first', 'second']
-        self.assertIsNone(warning.update('on', 0, 10, texts))
-        self.assertIsNone(warning.update('on', 0, 12.9, texts))
-        self.assertEqual('first', warning.update('on', 0, 13, texts))
-        self.assertEqual('second', warning.update('on', 0, 17, texts))
-        self.assertIsNone(warning.update('on', .001, 18, texts))
-        self.assertIsNone(warning.update('unknown', 0, 25, texts))
-        self.assertIsNone(warning.update('on', 0, 30, texts))
-
-    def test_warning_translations_cover_voice_languages(self):
-        import tomlkit
-        from pathlib import Path
-        from gdo.audio.language import LANGUAGES
-        directory = Path(__file__).resolve().parents[1] / 'lang'
-        for iso in LANGUAGES:
-            with self.subTest(language=iso):
-                data = tomlkit.parse((directory / f'video_{iso}.toml').read_text())
-                self.assertTrue(data['video_mic_no_gain'])
-
-    def test_zero_level_replaces_transcript_after_delay(self):
+    def test_idle_or_muted_microphone_never_displays_a_hint(self):
         overlay = MicrophoneLevel()
-        frame = Image.new('RGB', (320, 180))
-        with patch('gdo.audio.meter.MicrophoneMeter.snapshot', return_value=('on', 0)), \
-                patch('gdo.audio.meter.MicrophoneMeter.transcription_snapshot', return_value='off'), \
-                patch('gdo.video.MicrophoneLevel.warning_texts', return_value=['Microphone off']), \
-                patch('gdo.video.MicrophoneLevel.time.monotonic', return_value=10):
-            overlay.draw(frame)
-        first = frame.tobytes()
-        with patch('gdo.audio.meter.MicrophoneMeter.snapshot', return_value=('on', 0)), \
-                patch('gdo.audio.meter.MicrophoneMeter.transcription_snapshot', return_value='off'), \
-                patch('gdo.video.MicrophoneLevel.warning_texts', return_value=['Microphone off']), \
-                patch('gdo.video.MicrophoneLevel.time.monotonic', return_value=14):
-            overlay.draw(frame)
-        self.assertNotEqual(first, frame.tobytes())
+        for state in ('on', 'off', 'starting', 'error', 'unknown'):
+            for now in (10, 20):
+                frame = Image.new('RGB', (320, 180))
+                with (patch('gdo.audio.meter.MicrophoneMeter.snapshot', return_value=('on', 0)),
+                      patch('gdo.audio.meter.MicrophoneMeter.transcription_snapshot', return_value=state),
+                      patch('gdo.audio.meter.MicrophoneMeter.transcription_text_snapshot', return_value=''),
+                      patch('gdo.video.MicrophoneLevel.MicTicker.snapshot', return_value=('', 0)),
+                      patch('gdo.video.MicrophoneLevel.time.monotonic', return_value=now)):
+                    overlay.draw(frame)
+                self.assertIsNone(frame.getbbox(), (state, now))
 
     def test_states_draw_and_loud_differs_from_silence(self):
         images = []
-        for status, level, transcription, text in [('off', 0, 'off', ''), ('on', .2, 'off', ''), ('on', .2, 'on', 'Hello there')]:
+        for status, level, transcription, text in [('off', 0, 'off', ''), ('on', 0, 'on', 'Hello there'), ('on', .2, 'on', 'Hello there')]:
             frame = Image.new('RGB', (320, 180))
             with patch('gdo.audio.meter.MicrophoneMeter.snapshot', return_value=(status, level)), \
                  patch('gdo.audio.meter.MicrophoneMeter.transcription_snapshot', return_value=transcription), \
@@ -109,7 +78,8 @@ class MicrophoneLevelTest(unittest.TestCase):
         frame = Image.new('RGB', (640, 360))
         with patch('gdo.audio.meter.MicrophoneMeter.snapshot', return_value=('off', 0)), \
                 patch('gdo.audio.meter.MicrophoneMeter.transcription_snapshot', return_value='off'), \
-                patch('gdo.audio.meter.MicrophoneMeter.transcription_text_snapshot', return_value=''):
+                patch('gdo.audio.meter.MicrophoneMeter.transcription_text_snapshot', return_value=''), \
+                patch('gdo.video.MicrophoneLevel.MicTicker.snapshot', return_value=('Queued text', 100)):
             MicrophoneLevel().draw(frame)
         self.assertNotEqual((0, 0, 0), frame.getpixel((458, 326)))
         self.assertEqual((0, 0, 0), frame.getpixel((12, 326)))
@@ -156,6 +126,7 @@ class MicrophoneLevelTest(unittest.TestCase):
             self.assertTrue(send.called)
             self.assertEqual('off', send.call_args.args[0]['transcription'])
             self.assertEqual('', send.call_args.args[0]['text'])
+            self.assertNotIn('warning_texts', send.call_args.args[0])
             from gdo.audio.meter import MicrophoneMeter
             before = send.call_count
             MicrophoneMeter.update(b'\x00\x40' * 100)

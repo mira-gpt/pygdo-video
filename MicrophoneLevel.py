@@ -2,7 +2,6 @@
 import time
 from PIL import Image, ImageDraw, ImageFont
 from gdo.video.TranscriptFade import mic_ticker_content, transcript_alpha
-from gdo.video.MicWarning import MicWarning, warning_texts
 from gdo.video.MicTicker import MicTicker, TickerScroll
 from gdo.video.TickerLayout import ticker_bounds
 
@@ -11,7 +10,6 @@ class MicrophoneLevel:
     def __init__(self, liveshow=False, live_mode='off'):
         self.liveshow = liveshow
         self.live_mode = live_mode
-        self.warning = MicWarning()
         self.ticker_scroll = TickerScroll()
         try:
             self.font = ImageFont.truetype('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', 10)
@@ -23,13 +21,11 @@ class MicrophoneLevel:
             from gdo.audio.meter import MicrophoneMeter
             status, level = MicrophoneMeter.snapshot()
             transcription = MicrophoneMeter.transcription_snapshot()
-            language = MicrophoneMeter.transcription_language()
             text = MicrophoneMeter.transcription_text_snapshot()
             updated = MicrophoneMeter.transcription_text_timestamp()
         except (ImportError, RuntimeError):
             status, level = 'unknown', 0.0
             transcription = 'unknown'
-            language = ''
             text = ''
             updated = 0
         width, height = frame.size
@@ -37,10 +33,9 @@ class MicrophoneLevel:
         top = max(0, height - 34)
         now = time.monotonic()
         ticker, ticker_started = MicTicker.snapshot(now)
-        warning = self.warning.update(status, level, now, warning_texts())
-        if not ticker and not warning and transcription == 'on' and text and transcript_alpha(now, updated):
+        if not ticker and transcription == 'on' and text and transcript_alpha(now, updated):
             text = MicTicker.transcript_for_display(text, now)
-        label, alpha = mic_ticker_content(now, transcription, text, updated, ticker, warning, language)
+        label, alpha = mic_ticker_content(now, transcription, text, updated, ticker)
         if not alpha:
             return True
         panel = Image.new('RGB', (right - left + 1, min(height - top, 25)), (16, 16, 16))

@@ -24,7 +24,6 @@ from MediaTransition import media_transition
 from LiveIndicator import indicator_text
 from CRTOff import crt_state
 from TranscriptFade import mic_ticker_content
-from MicWarning import MicWarning
 from MicTicker import TickerScroll
 from TickerLayout import ticker_bounds, next_message_x, COMMENTARY_SPEED, commentary_speed, ThoughtsFade, OpacityFade
 from AwayScreen import AwayScreen, HEADER
@@ -284,8 +283,9 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                     context.stroke_preserve()
                     context.set_source_rgba(1, 1, 1, hover_alpha)
                     context.fill()
-                caption = layer['text'] if layer['speaking'] else layer.get('caption', '') if time.monotonic() < layer.get('caption_until', 0) else ''
-                if caption:
+                caption = layer['text'] if layer['speaking'] else layer.get('caption', '') if now < layer.get('caption_until', 0) else ''
+                if caption and hover_alpha:
+                    context.push_group()
                     layout = PangoCairo.create_layout(context)
                     layout.set_font_description(Pango.FontDescription('Sans Bold 15px'))
                     layout.set_width(608 * Pango.SCALE)
@@ -300,6 +300,8 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                     context.set_source_rgb(1, 1, 1)
                     context.move_to(16, 16)
                     PangoCairo.show_layout(context, layout)
+                    context.pop_group_to_source()
+                    context.paint_with_alpha(hover_alpha)
                 context.restore()
                 continue
             if key == 'thoughts':
@@ -364,9 +366,8 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                 if layer['status'] == 'on' and now - layer['updated'] > 2:
                     layer['status'] = 'unknown'
                 ticker = layer.get('ticker', '')
-                warning = layer['warning'].update(layer['status'], layer['level'], now, layer['warning_texts'])
                 label, alpha = mic_ticker_content(now, layer.get('transcription'), layer.get('text', ''),
-                                                  layer.get('text_updated', 0), ticker, warning, layer.get('language', ''))
+                                                  layer.get('text_updated', 0), ticker)
                 alpha *= hover_alpha
                 if not alpha:
                     if not hover_alpha:
@@ -568,16 +569,10 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                     if request.get('remove') is True:
                         layers.remove('mic')
                     elif request.get('status') in ('on', 'off', 'unknown') and isinstance(request.get('level'), (float, int)):
-                        previous = layers.get('mic') or {}
-                        texts = request.get('warning_texts', [])
-                        if not isinstance(texts, list) or not all(isinstance(item, str) for item in texts):
-                            texts = []
                         layers.put('mic', {'status': request['status'], 'level': max(0.0, min(1.0, request['level'])),
-                                           'warning': previous.get('warning', MicWarning()), 'warning_texts': texts,
                                            'ticker': request.get('ticker', '') if isinstance(request.get('ticker', ''), str) else '',
                                            'ticker_started': request.get('ticker_started', 0) if isinstance(request.get('ticker_started', 0), (int, float)) else 0,
                                            'transcription': request.get('transcription', 'unknown'),
-                                           'language': request.get('language', '') if isinstance(request.get('language', ''), str) else '',
                                            'text': request.get('text', '') if isinstance(request.get('text', ''), str) else '',
                                            'text_updated': request.get('text_updated', 0) if isinstance(request.get('text_updated', 0), (int, float)) else 0,
                                            'updated': time.monotonic()})
