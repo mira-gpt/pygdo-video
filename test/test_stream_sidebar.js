@@ -8,9 +8,9 @@ test('GLS subscribes to the heartbeat and renders the live indicator and viewer 
         classList: {toggle: (_, live) => { link.live = live; }},
     };
     let update;
-    global.window = {gdo: {heartbeat: {subscribe(topic, interval, callback) {
+    global.window = {gdo: {config: {webHeartbeatMs: 12000}, heartbeat: {subscribe(topic, interval, callback) {
         assert.equal(topic, 'gls');
-        assert.equal(interval, 15000);
+        assert.equal(interval, 12000);
         update = callback;
     }}}};
     global.document = {querySelector: () => link};
