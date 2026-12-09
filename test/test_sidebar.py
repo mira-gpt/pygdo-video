@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 from gdo.video.module_video import module_video
 
 
-class VideoSidebarTest(unittest.TestCase):
+class VideoSidebarTest(unittest.IsolatedAsyncioTestCase):
     def test_sidebar_keeps_stream_without_overview(self):
         module = module_video()
         page = MagicMock()
@@ -22,7 +22,21 @@ class VideoSidebarTest(unittest.TestCase):
         page._left_bar.add_field.assert_called_once_with(link)
         link.href.assert_called_once_with('/stream')
         link.text.assert_called_once_with('link_video_stream_viewers', ('<span data-video-stream-viewers>4</span>',))
-        link.attr.assert_called_once_with('data-video-stream-status', '/stream_status')
+        link.attr.assert_called_once_with('data-video-stream-status', '1')
+
+    async def test_heartbeat_exposes_only_requested_sidebar_snapshot(self):
+        module = module_video()
+        response = {}
+        with (patch.object(module, 'get_config_value', return_value=True) as config,
+              patch('gdo.video.method.stream_status.stream_snapshot', return_value={'status': 'on', 'viewers': 4}) as snapshot):
+            await module.on_web_heartbeat(None, {'online'}, response)
+            self.assertEqual({}, response)
+            snapshot.assert_not_called()
+            await module.on_web_heartbeat(None, {'gls'}, response)
+            self.assertEqual({'gls': {'status': 'on', 'viewers': 4}}, response)
+            config.return_value = False
+            await module.on_web_heartbeat(None, {'gls'}, {})
+            snapshot.assert_called_once_with()
 
     def test_sidebar_hidden_when_disabled(self):
         module = module_video()

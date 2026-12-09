@@ -126,6 +126,7 @@ class module_video(GDO_Module):
 
     def gdo_subscribe_events(self):
         from gdo.base.Application import Application
+        self.subscribe('web_heartbeat', self.on_web_heartbeat)
         Application.EVENTS.add_timer_async(1, self.video_timer_tick, Application.EVENTS.FOREVER)
         Application.EVENTS.add_timer_async(2, self.commentary_tick, Application.EVENTS.FOREVER)
         Application.EVENTS.add_timer_async(.25, self.thought_speech_tick, Application.EVENTS.FOREVER)
@@ -660,6 +661,11 @@ class module_video(GDO_Module):
         self.add_js('js/pygdo-video.js')
         self.add_css('css/pygdo-video.css')
 
+    async def on_web_heartbeat(self, user, topics, data):
+        if 'gls' in topics and self.get_config_value('video_stream_sidebar'):
+            from gdo.video.method.stream_status import stream_snapshot
+            data['gls'] = stream_snapshot()
+
     def gdo_init_sidebar(self, page: 'GDT_Page'):
         if self.get_config_value('video_show_various_folder'):
             page._left_bar.add_field(GDT_Link().href(self.href('archive')).text('mt_video_archive').icon('tv'))
@@ -669,4 +675,4 @@ class module_video(GDO_Module):
             count = f'<span data-video-stream-viewers>{viewers if viewers is not None else "?"}</span>'
             page._left_bar.add_field(
                 GDT_Link().href(self.href('stream')).text('link_video_stream_viewers', (count,)).icon('tv')
-                .attr('data-video-stream-status', self.href('stream_status')))
+                .attr('data-video-stream-status', '1'))
