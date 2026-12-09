@@ -74,6 +74,7 @@ class module_video(GDO_Module):
             GDT_String('video_duck3d_pythonpath').maxlen(512).tooltip('tt_video_duck3d_pythonpath'),
             GDT_String('video_output_device').not_null().initial('/dev/video2').maxlen(255).tooltip('tt_video_output_device'),
             GDT_Bool('video_output_preview').not_null().initial('0').tooltip('tt_video_output_preview'),
+            GDT_Bool('video_record_vaapi').not_null().initial('1').tooltip('tt_video_record_vaapi'),
             GDT_Width('video_preview_w').not_null().initial('320').min(1).max(8192).tooltip('tt_video_preview_w'),
             GDT_Height('video_preview_h').not_null().initial('180').min(1).max(8192).tooltip('tt_video_preview_h'),
             GDT_Bool('video_live').not_null().initial('0').tooltip('tt_video_live'),

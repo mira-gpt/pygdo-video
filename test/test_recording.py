@@ -49,9 +49,35 @@ class RecordingTest(unittest.TestCase):
         self.assertIn('speakers.monitor', command)
         self.assertIn('microphone', command)
         self.assertIn('[1:a][2:a]amix=inputs=2:duration=longest:normalize=0:weights=0.5 0.5[a]', command)
+        self.assertIn('libx264', command)
+        self.assertNotIn('-vaapi_device', command)
         self.assertEqual('/tmp/example.mkv', command[-1])
         with self.assertRaises(ValueError):
             Recording.command('remote:0', 'speakers', 'microphone', None, '/tmp/example.mkv')
+
+    def test_hardware_command_keeps_audio_and_uses_even_dimensions(self):
+        command = Recording.command(':0.0', 'speakers', 'microphone', None, '/tmp/example.mkv',
+                                    (1919, 1079, 0, 0), vaapi_device='/dev/dri/renderD128')
+        self.assertEqual('/dev/dri/renderD128', command[command.index('-vaapi_device') + 1])
+        self.assertIn('h264_vaapi', command)
+        self.assertIn('pad=ceil(iw/2)*2:ceil(ih/2)*2,format=nv12,hwupload', command)
+        self.assertIn('[a]', command)
+        self.assertNotIn('libx264', command)
+
+    def test_vaapi_probe_uses_recording_user_and_skips_failed_devices(self):
+        node = MagicMock()
+        node.is_char_device.return_value = True
+        node.__str__.return_value = '/dev/dri/renderD128'
+        with patch.object(Path, 'glob', return_value=[node]), \
+                patch('gdo.video.Recording.audio_session_command', side_effect=lambda command, user: command) as session, \
+                patch('gdo.video.Recording.subprocess.run') as run:
+            run.side_effect = subprocess.CalledProcessError(1, 'ffmpeg')
+            self.assertIsNone(Recording.vaapi_device('desktop-user', (1920, 1080, 0, 0)))
+            self.assertEqual('desktop-user', session.call_args.args[1])
+            self.assertIn('h264_vaapi', run.call_args.args[0])
+            self.assertIn('testsrc=size=1920x1080:rate=15', run.call_args.args[0])
+            run.side_effect = None
+            self.assertEqual('/dev/dri/renderD128', Recording.vaapi_device('desktop-user'))
 
     def test_private_recording_lifecycle_and_duplicate_start(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -138,7 +164,7 @@ class RecordingTest(unittest.TestCase):
                        '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p',
                        '-c:a', 'aac', '-f', 'matroska']
             with patch.object(recorder, 'pulse_default', side_effect=['output', 'mic']), \
-                    patch.object(recorder, 'command', side_effect=lambda *args: command + ['-y', str(args[4])]):
+                    patch.object(recorder, 'command', side_effect=lambda *args, **kw: command + ['-y', str(args[4])]):
                 path = recorder.start(':0.0', None)
                 try:
                     time.sleep(1.5)

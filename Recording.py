@@ -16,6 +16,8 @@ def audio_session_command(command, session_user):
 
 
 class Recording:
+    VAAPI_FILTER = 'pad=ceil(iw/2)*2:ceil(ih/2)*2,format=nv12,hwupload'
+
     def __init__(self, directory=None):
         self.directory = Path(directory) if directory else None
         self.process = None
@@ -38,13 +40,34 @@ class Recording:
             raise ValueError('No suitable default audio ' + kind)
         return value
 
-    @staticmethod
-    def command(display, sink, source, session_user, path, geometry=None):
+    @classmethod
+    def vaapi_device(cls, session_user, geometry=None):
+        # Test an actual upload and encode as the same user as the recorder.
+        # FFmpeg listing the encoder says nothing about driver support or access.
+        width, height = geometry[:2] if geometry else (320, 240)
+        for node in sorted(Path('/dev/dri').glob('renderD*')):
+            if not node.is_char_device():
+                continue
+            command = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin',
+                       '-vaapi_device', str(node), '-f', 'lavfi', '-i', f'testsrc=size={width}x{height}:rate=15',
+                       '-frames:v', '1', '-vf', cls.VAAPI_FILTER, '-c:v', 'h264_vaapi', '-qp', '23', '-f', 'null', '-']
+            try:
+                subprocess.run(audio_session_command(command, session_user), check=True, timeout=3,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            return str(node)
+        return None
+
+    @classmethod
+    def command(cls, display, sink, source, session_user, path, geometry=None, *, vaapi_device=None):
         from gdo.video.Monitor import capture_input
         if not re.fullmatch(r':[0-9]+(?:\.[0-9]+)?', display or ''):
             raise ValueError('Configure a local X11 display first')
-        command = ['ffmpeg', '-hide_banner', '-loglevel', 'error',
-                   '-f', 'x11grab', '-framerate', '15', *capture_input(display, geometry),
+        command = ['ffmpeg', '-hide_banner', '-loglevel', 'error']
+        if vaapi_device:
+            command += ['-vaapi_device', vaapi_device, '-filter_threads', '2']
+        command += ['-f', 'x11grab', '-framerate', '15', *capture_input(display, geometry),
                    '-f', 'pulse', '-i', sink + '.monitor']
         if source:
             command += ['-f', 'pulse', '-i', source,
@@ -52,8 +75,11 @@ class Recording:
                         '-map', '0:v:0', '-map', '[a]']
         else:
             command += ['-map', '0:v:0', '-map', '1:a:0']
-        command += ['-c:v', 'libx264', '-preset', 'veryfast',
-                   '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-f', 'matroska', '-y', str(path)]
+        if vaapi_device:
+            command += ['-vf', cls.VAAPI_FILTER, '-c:v', 'h264_vaapi', '-qp', '23']
+        else:
+            command += ['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p']
+        command += ['-c:a', 'aac', '-f', 'matroska', '-y', str(path)]
         wrapper = Path(__file__).with_name('recording_encoder.py')
         return audio_session_command(['python3', str(wrapper), '--role=recording', *command], session_user)
 
@@ -64,7 +90,7 @@ class Recording:
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         return f'{timestamp}_{safe_title or "recording"}.mkv'
 
-    def start(self, display, session_user, geometry=None, *, title: str | None = None):
+    def start(self, display, session_user, geometry=None, *, title: str | None = None, prefer_vaapi=False):
         with self.lock:
             if self.active():
                 raise RuntimeError('Recording is already running')
@@ -88,7 +114,8 @@ class Recording:
             reserve = 'import os,sys; fd=os.open(sys.argv[1],os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600); os.close(fd)'
             subprocess.run(audio_session_command(['python3', '-c', reserve, str(self.path)], session_user),
                            check=True, timeout=5)
-            command = self.command(display, sink, source, session_user, self.path, geometry)
+            device = self.vaapi_device(session_user, geometry) if prefer_vaapi else None
+            command = self.command(display, sink, source, session_user, self.path, geometry, vaapi_device=device)
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                             stderr=subprocess.DEVNULL, umask=0o077)
             return self.path

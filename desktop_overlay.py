@@ -20,6 +20,7 @@ gi.require_version('GdkX11', '3.0')
 from gi.repository import Gdk, GdkPixbuf, GdkX11, GLib, Gtk, Pango, PangoCairo
 from LayerStack import LayerStack, PERSISTENT_LAYERS
 from DrawingProtocol import MAX_LINES, finger_lines, validate_line
+from DuckFrame import SIDE as DUCK_FRAME_SIDE, decode_frame
 from MediaTransition import media_transition
 from LiveIndicator import indicator_text
 from CRTOff import crt_state
@@ -611,11 +612,10 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                         duck['caption'], duck['caption_until'] = caption, time.monotonic() + 8
                 elif request.get('effect') == 'duck_frame':
                     duck = layers.get('duck')
-                    if duck and isinstance(request.get('png'), str):
-                        loader = GdkPixbuf.PixbufLoader.new_with_type('png')
-                        loader.write(base64.b64decode(request['png'], validate=True))
-                        loader.close()
-                        duck['frame'] = loader.get_pixbuf().scale_simple(150, 150, GdkPixbuf.InterpType.BILINEAR)
+                    if duck:
+                        pixels = GLib.Bytes.new(decode_frame(request.get('rgba')))
+                        duck['frame'] = GdkPixbuf.Pixbuf.new_from_bytes(pixels, GdkPixbuf.Colorspace.RGB, True, 8,
+                                                                      DUCK_FRAME_SIDE, DUCK_FRAME_SIDE, DUCK_FRAME_SIDE * 4)
                 elif request.get('effect') == 'close':
                     key = request.get('key')
                     if key in ('all', 'presentation', 'asciiart'):

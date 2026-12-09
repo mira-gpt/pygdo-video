@@ -11,6 +11,21 @@ import time
 from unittest.mock import MagicMock, patch
 
 
+class DuckFrameTransportTest(unittest.TestCase):
+    def test_round_trip_preserves_pixels_and_alpha(self):
+        from gdo.video.DuckFrame import FRAME_BYTES, decode_frame, encode_frame
+        rgba = bytes((0, 0, 0, 0, 255, 207, 40, 255, 190, 60, 30, 128)) * (FRAME_BYTES // 12)
+        self.assertEqual(rgba, decode_frame(encode_frame(rgba)))
+
+    def test_invalid_or_overlong_data_is_rejected(self):
+        import base64
+        import zlib
+        from gdo.video.DuckFrame import FRAME_BYTES, decode_frame
+        for data in (b'junk', zlib.compress(b'\0' * (FRAME_BYTES + 1)), zlib.compress(b'\0' * FRAME_BYTES) + b'extra'):
+            with self.subTest(length=len(data)), self.assertRaises(ValueError):
+                decode_frame(base64.b64encode(data).decode('ascii'))
+
+
 class GothMotionTest(unittest.TestCase):
     def test_xmas_is_registered_and_accepted_by_source(self):
         import threading
@@ -177,10 +192,17 @@ class Duck3DWorkerTest(unittest.TestCase):
             while source.snapshot() is None and time.monotonic() < deadline:
                 time.sleep(.05)
             self.assertIsNotNone(source.snapshot())
+            frame_number, frame = source.next_frame(0)
+            self.assertEqual('RGBA', frame.mode)
+            after, fresh = source.next_frame(frame_number, timeout=1)
+            self.assertGreater(after, frame_number)
+            self.assertIsNot(fresh, frame)
             source.update(mode='quacking', speaking=True)
             source.update(mode='lol')
             source.update(mode='hello')
-            source.update(mode='music')
+            # Exercise the mode without opening the real PulseAudio session.
+            with patch('gdo.audio.module_audio.module_audio.instance'), patch('gdo.video.MusicBeat.MusicBeat'):
+                source.update(mode='music')
             source.update(mode='drunk')
             source.update(mode='teacher')
             source.update(mode='xd')
@@ -233,6 +255,7 @@ class Duck3DWorkerTest(unittest.TestCase):
 
     def test_both_output_adapters_receive_live_frames_and_stop(self):
         from gdo.video.DesktopOverlay import DesktopOverlay
+        from gdo.video.DuckFrame import decode_frame
         from gdo.video.VideoConnector import VideoConnector
 
         compositor = VideoConnector()
@@ -265,7 +288,9 @@ class Duck3DWorkerTest(unittest.TestCase):
                 deadline = time.monotonic() + 10
                 while not any(call.args[0].get('effect') == 'duck_frame' for call in send.call_args_list) and time.monotonic() < deadline:
                     time.sleep(.05)
-                self.assertTrue(any(call.args[0].get('effect') == 'duck_frame' for call in send.call_args_list))
+                frame = next(call.args[0]['rgba'] for call in send.call_args_list if call.args[0].get('effect') == 'duck_frame')
+                alpha = decode_frame(frame)[3::4]
+                self.assertEqual((0, 255), (min(alpha), max(alpha)))
             finally:
                 overlay.duck(False)
             self.assertIsNotNone(source.process.poll())

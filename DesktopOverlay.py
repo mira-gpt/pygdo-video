@@ -9,6 +9,8 @@ from gdo.base.process_label import labeled_command
 import threading
 import time
 
+from PIL import Image
+from gdo.video.DuckFrame import SIDE as DUCK_FRAME_SIDE, encode_frame
 from gdo.video.VideoConnector import VideoConnector
 from gdo.video.StarWars import StarWars
 from gdo.video.DrawingProtocol import validate_line
@@ -347,19 +349,19 @@ class DesktopOverlay:
             raise
 
     def _pump_duck3d(self, source):
+        after = 0
         while self.duck_source is source and source.process.poll() is None:
-            frame = source.snapshot()
+            after, frame = source.next_frame(after)
             if frame:
-                buffer = io.BytesIO()
-                frame.save(buffer, format='PNG')
+                frame = frame.resize((DUCK_FRAME_SIDE, DUCK_FRAME_SIDE), Image.Resampling.BILINEAR)
+                rgba = encode_frame(frame.tobytes())
                 with self.lock:
                     if self.duck_source is not source or not self.is_running():
                         break
                     try:
-                        self._send_payload({'effect': 'duck_frame', 'png': base64.b64encode(buffer.getvalue()).decode('ascii')})
+                        self._send_payload({'effect': 'duck_frame', 'rgba': rgba})
                     except RuntimeError:
                         break
-            time.sleep(1 / 15)
 
     def duck_animation(self, mode):
         if not self.duck_source:

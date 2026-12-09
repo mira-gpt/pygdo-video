@@ -49,7 +49,11 @@ the audio session user's `~/Videos/Mira/`. An optional title, e.g.
 Without a title the suffix stays `_recording.mkv`. `$video.record 0` stops and finalizes it, and
 `$video.record` reports status. It currently requires a running screensharing
 overlay. On a successful stop, a separate MP4 is remuxed without re-encoding;
-the original MKV remains private and is retained if conversion fails. It also requires a
+the original MKV remains private and is retained if conversion fails. By default
+`video_record_vaapi=1` tries a synthetic H.264 encode using the desktop/audio
+session user before starting capture. If no VAAPI device passes the test (or the
+setting is off), recording uses software x264. Both paths capture at 15 fps;
+VAAPI moves encoding to the GPU, not X11 capture or audio mixing. It also requires a
 configured local X11 display. Other clients queue the action to the running
 Dog; a queued response does not confirm it succeeded, and the outcome is logged
 by Dog. It captures the selected monitor,
@@ -135,6 +139,11 @@ tests, but still needs a live camera/stream test.
 Optional dependencies are listed in `requirements-duck3d.txt`; installing them
 does not activate the renderer. The current model has a beak rig; body and eye
 motion are procedural pending authored animation clips.
+
+Panda3D renders offscreen with OpenGL and reads into a reusable texture.
+The desktop overlay takes only the latest fresh frame and transfers 150×150
+transparent pixels with fast lossless compression, avoiding PNG encode/decode
+and redundant copies of the same frame. Audio and capture are independent.
 
 - Input adapters provide desktop capture, webcam capture, or video-file input.
 - A background renderer/compositor produces the output stream. A future animated
@@ -238,8 +247,8 @@ apps. Start and stop the direct stream explicitly with `$video.stream_control 1|
 The direct stream still captures the configured desktop and audio sources.
 Direct HLS requires AMD H.264 hardware encoding through FFmpeg's `h264_vaapi`.
 The desktop/audio session user must be able to open the AMD DRM render node.
-There is no software fallback; this requirement does not apply to recordings
-or the YouTube sender.
+There is no software fallback for direct HLS; local recordings have their own
+separate VAAPI probe and software fallback.
 
 `$live movie` (owner only) marks events `--live=movie`. It
 transcribes the **default desktop output mix** (including other

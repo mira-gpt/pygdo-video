@@ -190,7 +190,7 @@ def shower_head_motion(elapsed):
 
 def main():
     import gltf
-    from panda3d.core import AmbientLight, CardMaker, DirectionalLight, Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVertexFormat, GeomVertexWriter, LineSegs, NodePath, OrthographicLens, TextNode, TransparencyAttrib, Vec4, loadPrcFileData
+    from panda3d.core import AmbientLight, CardMaker, DirectionalLight, Geom, GeomNode, GeomTriangles, GeomVertexData, GeomVertexFormat, GeomVertexWriter, GraphicsOutput, LineSegs, NodePath, OrthographicLens, TextNode, Texture, TransparencyAttrib, Vec4, loadPrcFileData
     from direct.showbase.ShowBase import ShowBase
     from direct.actor.Actor import Actor
 
@@ -198,6 +198,10 @@ def main():
     loadPrcFileData('', f'window-type offscreen\nwin-size {size} {size}\nframebuffer-alpha 1\naudio-library-name null\nsync-video false\nnotify-level warning')
     base = ShowBase(windowType='offscreen')
     base.setBackgroundColor(0, 0, 0, 0)
+    # Read the completed OpenGL frame into a reusable texture instead of
+    # allocating and reading a screenshot after every draw.
+    texture = Texture('duck-frame')
+    base.win.addRenderTexture(texture, GraphicsOutput.RTMCopyRam, GraphicsOutput.RTPColor)
     root = NodePath(gltf.load_model(str(Path(__file__).parent / 'assets/duck/mira-duck.glb')))
     # Only the beak is skinned. Wrapping the entire scene as an Actor would
     # discard its unskinned body, eyes and feet.
@@ -1290,6 +1294,7 @@ def main():
     cheers_drink = 0
     try:
         while True:
+            frame_started = time.monotonic()
             with lock:
                 mode, speaking, running = state['mode'], state['speaking'], state['running']
                 mode_start = state['mode_start']
@@ -1791,13 +1796,14 @@ def main():
             if not tongue_joint.isEmpty():
                 tongue_joint.setY(tongue_y - .24 if tongue_out else tongue_y)
             base.graphicsEngine.renderFrame()
-            texture = base.win.getScreenshot()
             data = bytes(texture.getRamImageAs('RGBA'))
             if len(data) != size * size * 4:
                 raise RuntimeError(f'Unexpected duck framebuffer size: {len(data)} (expected {size * size * 4})')
             sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
-            time.sleep(1 / fps)
+            remaining = 1 / fps - (time.monotonic() - frame_started)
+            if remaining > 0:
+                time.sleep(remaining)
     except BrokenPipeError:
         pass
     finally:

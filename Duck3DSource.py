@@ -17,7 +17,9 @@ class Duck3DSource:
 
     def __init__(self, env=None, pythonpath=None):
         self.lock = threading.Lock()
+        self.frame_ready = threading.Condition(self.lock)
         self.frame = None
+        self.frame_number = 0
         self.mode = 'idle'
         self.feature_sent = 0.0
         self.music_beat = None
@@ -41,10 +43,11 @@ class Duck3DSource:
                     if not chunk:
                         return
                     data.extend(chunk)
-                image = Image.frombytes('RGBA', (self.SIZE, self.SIZE), bytes(data))
-                image = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
-                with self.lock:
+                image = Image.frombytes('RGBA', (self.SIZE, self.SIZE), bytes(data), 'raw', 'RGBA', 0, -1)
+                with self.frame_ready:
                     self.frame = image
+                    self.frame_number += 1
+                    self.frame_ready.notify_all()
         except (OSError, ValueError):
             return
 
@@ -67,7 +70,7 @@ class Duck3DSource:
         except (OSError, ValueError) as error:
             raise RuntimeError('Duck renderer is not running') from error
 
-    def snapshot(self):
+    def _send_features(self):
         now = time.monotonic()
         if self.mode == 'music' and self.music_beat and now - self.feature_sent >= .05:
             beat, volume, kind = self.music_beat.snapshot()
@@ -78,8 +81,20 @@ class Duck3DSource:
             features = MicrophoneMeter.features(now)
             self.update(gain=features.gain, frequency_hz=features.frequency_hz)
             self.feature_sent = now
+
+    def snapshot(self):
+        self._send_features()
         with self.lock:
             return self.frame.copy() if self.frame is not None else None
+
+    def next_frame(self, after, timeout=.1):
+        """Return the latest new frame, not every frame the consumer missed."""
+        self._send_features()
+        with self.frame_ready:
+            if not self.frame_ready.wait_for(lambda: self.frame_number > after, timeout):
+                return after, None
+            # The reader replaces frames; the desktop sender only reads this image.
+            return self.frame_number, self.frame
 
     def wait_ready(self, timeout=5):
         deadline = time.monotonic() + timeout

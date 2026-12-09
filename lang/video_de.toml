@@ -1,4 +1,6 @@
 mt_video_duckmoods = "Entenstimmungen"
+cfg_video_record_vaapi = "Hardwarebeschleunigte Bildschirmaufnahme"
+tt_video_record_vaapi = "Versucht H.264 über VAAPI; ohne verfügbaren Hardware-Encoder wird x264 verwendet."
 video_screenshot_scheduled = "Öffentlicher Screenshot in %s Sekunden geplant."
 tt_video_screenshot_delay = "Verzögerung vor dem öffentlichen Screenshot (Standard 0s, höchstens 60s)."
 video_mic_ticker_queued = "Mikrofon-Laufschrift für Dog eingereiht."

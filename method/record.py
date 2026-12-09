@@ -60,7 +60,8 @@ class record(Method):
                     raise ValueError('Microphone and output must use the same audio session')
                 geometry = await asyncio.to_thread(module.monitor_geometry)
                 path = await asyncio.to_thread(recorder.start, module.get_config_val('video_desktop_url'),
-                                               mic_user or output_user, geometry, title=title)
+                                               mic_user or output_user, geometry, title=title,
+                                               prefer_vaapi=module.get_config_value('video_record_vaapi'))
                 await asyncio.sleep(1)
                 if not recorder.active():
                     await asyncio.to_thread(recorder.stop)
