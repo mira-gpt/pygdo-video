@@ -402,7 +402,7 @@ class StreamPresenceTest(unittest.IsolatedAsyncioTestCase):
         from gdo.video.method.ipc_stream_presence import ipc_stream_presence
         Application.mode(Mode.render_cli)
         handler = ipc_stream_presence()
-        handler.param_val = MagicMock(side_effect=lambda name: {'viewer': 'a' * 32, 'action': 'join'}[name])
+        handler._raw_args.add_cli_line(['a' * 32, 'join'])
         handler.empty = MagicMock()
         module = MagicMock()
         module.direct_stream.active.return_value = False
@@ -414,6 +414,69 @@ class StreamPresenceTest(unittest.IsolatedAsyncioTestCase):
             module.direct_stream.active.return_value = True
             await handler.gdo_execute()
             module.stream_presence.update.assert_awaited_once_with('a' * 32, 'join')
+            module.stream_presence.update.reset_mock()
+            module.direct_stream.directory = Path('/stream/run-current')
+            handler._raw_args.add_cli_line(['run-old', 'f' * 64, '42'])
+            handler.parameters(reset=True)
+            await handler.gdo_execute()
+            module.stream_presence.update.assert_not_awaited()
+            handler._raw_args.pargs[2] = 'run-current'
+            handler.parameters(reset=True)
+            await handler.gdo_execute()
+            module.stream_presence.update.assert_awaited_once_with('a' * 32, 'join', 'run-current', 'f' * 64, 42)
+            handler._raw_args.pargs.pop()
+            handler.parameters(reset=True)
+            await handler.gdo_execute()
+            module.stream_presence.update.assert_awaited_with('a' * 32, 'join', 'run-current', 'f' * 64, None)
+
+    async def test_greet_a_new_address_once_per_stream(self):
+        from gdo.video.StreamPresence import StreamPresence
+        publish = AsyncMock()
+        presence = StreamPresence(publish)
+        key = presence.address_key('192.0.2.1', 'run-test', 'test-secret')
+        self.assertEqual(key, presence.address_key('::ffff:c000:201', 'run-test', 'test-secret'))
+        self.assertIsNone(presence.address_key('not an ip', 'run-test', 'test-secret'))
+        self.assertIsNone(presence.address_key('192.0.2.1', 'run-test', ''))
+        await presence.update('a' * 32, 'join', 'run-test', key, 42)
+        await presence.update('a' * 32, 'heartbeat', 'run-test', key, 42)
+        await presence.update('b' * 32, 'join', 'run-test', key, 99)
+        await presence.expire()
+        await presence.update('a' * 32, 'quit')
+        await presence.update('a' * 32, 'join', 'run-test', key, 42)
+        new_key = presence.address_key('192.0.2.1', 'run-new', 'test-secret')
+        self.assertNotEqual(key, new_key)
+        await presence.update('c' * 32, 'heartbeat', 'run-new', new_key)
+        self.assertEqual([('gdo_stream_new_viewer_address', 42), ('gdo_stream_new_viewer_address', None)],
+                         [call.args for call in publish.await_args_list if call.args[0] == 'gdo_stream_new_viewer_address'])
+        await presence.expire(all_viewers=True)
+        self.assertFalse(presence.greeted_addresses)
+
+    async def test_web_presence_only_attaches_server_derived_metadata(self):
+        from gdo.video.method.stream_presence import stream_presence
+        from gdo.video.StreamPresence import StreamPresence
+        Application.mode(Mode.render_cli)
+        handler = stream_presence()
+        handler.param_val = {'viewer': 'a' * 32, 'action': 'join'}.get
+        user = MagicMock()
+        user.is_system.return_value = False
+        user.get_id.return_value = 42
+        headers = {'HTTP_X_GDO_STREAM_PLAYER': '1', 'HTTP_SEC_FETCH_SITE': 'same-origin'}
+        route = 'gdo.video.method.stream_presence'
+        with patch.object(Application, 'ASGI', False), \
+             patch.object(Application, 'STORAGE', MagicMock(ip='192.0.2.1')), \
+             patch.object(Application, 'get_request_method', return_value='POST'), \
+             patch.object(Application, 'get_client_header', side_effect=headers.get), \
+             patch.object(Application, 'config', return_value='test-secret'), \
+             patch(route + '.require_stream_access', return_value=True), \
+             patch(route + '.active_asset', return_value=Path('/stream/run-test/index.m3u8')), \
+             patch(route + '.GDO_User.current', return_value=user), \
+             patch(route + '.IPC.send') as send:
+            handler.gdo_execute()
+            key = StreamPresence.address_key('192.0.2.1', 'run-test', 'test-secret')
+            send.assert_called_once_with('video.ipc_stream_presence', ['a' * 32, 'join', 'run-test', key, '42'])
+            headers['HTTP_SEC_FETCH_SITE'] = 'cross-site'
+            handler.gdo_execute()
+            send.assert_called_with('video.ipc_stream_presence', ['a' * 32, 'join'])
 
     async def test_owner_start_requires_explicit_request_and_matching_audio_sessions(self):
         from gdo.audio.module_audio import module_audio

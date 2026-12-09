@@ -116,6 +116,11 @@ pause/page close or after a heartbeat timeout; it can be delayed or lost, and
 is not proof of identity or an audience count. External players such as VLC do
 not emit these player events. At most 16 web-player presences are tracked;
 this is not a hard limit on HTTP viewers or a protection against bandwidth abuse.
+During a show, Dog can also emit one Mira welcome event per network address
+per stream run, up to 256 distinct addresses. It uses a keyed, per-run
+digest rather than passing the address to Mira. Shared addresses count once.
+The event may carry the signed-in viewer's display name and ID for internal
+context; public greetings are generic unless the viewer opted into being named.
 
 # Video (For ALs)
 
