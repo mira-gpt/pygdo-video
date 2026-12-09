@@ -283,19 +283,20 @@ class CommentaryTickerTest(unittest.TestCase):
         layer = ThoughtsLayer(live_mode='recording')
         background = (116, 116, 116)
 
-        def render_at(now):
+        def render_at(now, activity='idle'):
             frame = Image.new('RGB', (640, 360), background)
             with patch('gdo.video.ThoughtsLayer.time.monotonic', return_value=now), \
-                 patch('gdo.video.CodexActivity.CodexActivity.status', 'active'):
+                 patch('gdo.video.CodexActivity.CodexActivity.status', activity):
                 layer.draw(frame)
             return frame
 
         self.assertEqual(background, render_at(1).getpixel((13, 326)))
-        CommentaryTicker.set('Hello viewers')
-        self.assertEqual(background, render_at(2).getpixel((13, 326)))
-        fading_in = render_at(2.35)
+        self.assertEqual(background, render_at(2, 'active').getpixel((13, 326)))
+        fading_in = render_at(2.35, 'active')
         self.assertAlmostEqual(66, fading_in.getpixel((20, 346))[0], delta=1)
-        self.assertEqual((16, 16, 16), render_at(2.7).getpixel((20, 346)))
+        self.assertEqual((217, 51, 51), render_at(2.7, 'active').getpixel((13, 326)))
+        CommentaryTicker.set('Hello viewers')
+        self.assertEqual((16, 16, 16), render_at(2.9, 'active').getpixel((20, 346)))
         CommentaryTicker.clear()
         self.assertEqual((217, 51, 51), render_at(3).getpixel((13, 326)))
         fading_out = render_at(3.35)
@@ -310,7 +311,8 @@ class CommentaryTickerTest(unittest.TestCase):
         CommentaryTicker.set('Hello viewers')
         frame = Image.new('RGB', (640, 360))
         untouched = frame.tobytes()
-        ThoughtsLayer(live_mode='off').draw(frame)
+        with patch('gdo.video.CodexActivity.CodexActivity.status', 'active'):
+            ThoughtsLayer(live_mode='off').draw(frame)
         self.assertEqual(untouched, frame.tobytes())
 
     def test_leaving_live_mode_clears_virtual_commentary(self):

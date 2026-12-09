@@ -6,6 +6,10 @@ COMMENTARY_MAX_SPEED = 120.0
 COMMENTARY_FADE_SECONDS = .7
 
 
+def thoughts_visible(text, activity):
+    return bool(text) or activity == 'active'
+
+
 class OpacityFade:
     def __init__(self, initial=0.0):
         self._changed = 0.0

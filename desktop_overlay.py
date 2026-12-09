@@ -25,7 +25,7 @@ from LiveIndicator import indicator_text
 from CRTOff import crt_state
 from TranscriptFade import mic_ticker_content
 from MicTicker import TickerScroll
-from TickerLayout import ticker_bounds, next_message_x, COMMENTARY_SPEED, commentary_speed, ThoughtsFade, OpacityFade
+from TickerLayout import ticker_bounds, next_message_x, COMMENTARY_SPEED, commentary_speed, ThoughtsFade, OpacityFade, thoughts_visible
 from AwayScreen import AwayScreen, HEADER
 from XCompositeDesktop import XCompositeDesktop
 from DuckStatus import volume_label
@@ -307,7 +307,8 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
             if key == 'thoughts':
                 mic_left, _ = ticker_bounds(640)
                 active = bool(layer.get('text'))
-                layer, alpha = show_state['thoughts_fade'].frame(layer if active else None, now)
+                visible = thoughts_visible(layer.get('text'), layer.get('activity'))
+                layer, alpha = show_state['thoughts_fade'].frame(layer if visible else None, now)
                 alpha *= hover_alpha
                 if not alpha:
                     if not hover_alpha:

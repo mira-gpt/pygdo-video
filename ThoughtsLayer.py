@@ -2,7 +2,7 @@
 import time
 from PIL import Image, ImageDraw, ImageFont
 from gdo.video.CommentaryTicker import CommentaryTicker
-from gdo.video.TickerLayout import ticker_bounds, next_message_x, COMMENTARY_SPEED, commentary_speed, ThoughtsFade
+from gdo.video.TickerLayout import ticker_bounds, next_message_x, COMMENTARY_SPEED, commentary_speed, ThoughtsFade, thoughts_visible
 from gdo.video.MicTicker import TickerScroll
 
 
@@ -23,11 +23,14 @@ class ThoughtsLayer:
         available = max(0, right - 20)
         if not available:
             return True
-        text, sequence = CommentaryTicker.snapshot() if self.live_mode in ('work', 'show', 'discuss', 'recording', 'movie') else ('', None)
+        enabled = self.live_mode in ('work', 'show', 'discuss', 'recording', 'movie')
+        text, sequence = CommentaryTicker.snapshot() if enabled else ('', None)
         now = time.monotonic()
         from gdo.video.CodexActivity import CodexActivity
         active = bool(text)
-        content = (text, sequence, CommentaryTicker.peek(), CodexActivity.status) if active else None
+        activity = CodexActivity.status
+        visible = enabled and thoughts_visible(text, activity)
+        content = (text, sequence, CommentaryTicker.peek() if active else '', activity) if visible else None
         content, alpha = self.fade.frame(content, now)
         if not alpha:
             return True
