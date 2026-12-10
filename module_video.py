@@ -23,6 +23,7 @@ from gdo.ui.GDT_Width import GDT_Width
 from gdo.ui.GDT_Height import GDT_Height
 from gdo.video.VideoConnector import VideoConnector
 from gdo.video.DesktopOverlay import DesktopOverlay
+from gdo.video.Quackback import DEFAULT_SECONDS, MAX_SECONDS
 from gdo.core.Connector import Connector
 from gdo.core.GDO_Server import GDO_Server
 from gdo.video.connector.Video import Video
@@ -81,6 +82,10 @@ class module_video(GDO_Module):
             GDT_Bool('video_stream_sidebar').not_null().initial('0').tooltip('tt_video_stream_sidebar'),
             GDT_Duration('video_live_buffer').not_null().units(2, with_millis=True).min(1).max(5)
             .initial('1s 500ms').tooltip('tt_video_live_buffer'),
+            GDT_Duration('video_quackback_duration').not_null().min(0).max(MAX_SECONDS)
+            .initial(f'{DEFAULT_SECONDS}s').tooltip('tt_video_quackback_duration'),
+            GDT_Path('video_quackback_folder').not_null().maxlen(2048).initial('quackback')
+            .tooltip('tt_video_quackback_folder'),
             GDT_Bool('video_show_ws_chat').not_null().initial('0').tooltip('tt_video_show_ws_chat'),
             GDT_Bool('video_show_various_folder').not_null().initial('0').tooltip('tt_video_show_various_folder'),
             GDT_Bool('live_stream_needs_auth').not_null().initial('0').tooltip('tt_live_stream_needs_auth'),
@@ -101,6 +106,14 @@ class module_video(GDO_Module):
         directory = root / kind
         directory.mkdir(mode=0o700, exist_ok=True)
         return directory
+
+    def quackback_dir(self) -> Path:
+        folder = Path(os.path.expanduser(self.get_config_val('video_quackback_folder') or 'quackback'))
+        if folder.is_absolute():
+            return folder
+        if '..' in folder.parts:
+            raise ValueError('Relative Quackback folders must stay within the video directory')
+        return self.temp_media_dir('video') / folder
 
     def gdo_user_config(self) -> list[GDT]:
         return []

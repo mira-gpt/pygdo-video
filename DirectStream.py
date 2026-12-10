@@ -8,6 +8,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from gdo.video.Quackback import Quackback
 from gdo.video.Recording import Recording, audio_session_command
 
 RUN_NAME = re.compile(r'run-[a-zA-Z0-9_-]+\Z')
@@ -90,6 +91,8 @@ class DirectStream:
         self.process = None
         self.directory = None
         self.lock = threading.RLock()
+        self.replay = None
+        self.replay_export = threading.Lock()
         atexit.register(self.stop)
 
     def active(self):
@@ -113,7 +116,7 @@ class DirectStream:
                 '-c:v', 'h264_vaapi', '-g', gop, '-bf', '0', '-idr_interval', '0', '-b:v', '4M',
                 '-c:a', 'aac', '-b:a', '96k', '-f', 'tee', hls_outputs(directory, web_root)]
 
-    def start(self, display, session_user, geometry=None):
+    def start(self, display, session_user, geometry=None, replay_seconds=0):
         with self.lock:
             if self.active():
                 raise RuntimeError('Direct stream is already running')
@@ -137,6 +140,10 @@ class DirectStream:
                 marker = self.root / ('marker-' + self.directory.name)
                 marker.write_text(json.dumps({'run': self.directory.name, 'pid': self.process.pid, 'start': start}), encoding='utf-8')
                 marker.replace(self.root / 'active.json')
+                if replay_seconds > 0:
+                    self.replay = Quackback(self.directory, replay_seconds)
+                    process = self.process
+                    self.replay.start(lambda: process.poll() is None)
             except Exception:
                 self.stop()
                 raise
@@ -144,6 +151,9 @@ class DirectStream:
     def stop(self):
         with self.lock:
             process, directory = self.process, self.directory
+            if self.replay:
+                self.replay.close()
+                self.replay = None
             marker = self.root / 'active.json'
             try:
                 data = json.loads(marker.read_text(encoding='utf-8'))

@@ -255,6 +255,16 @@ The desktop/audio session user must be able to open the AMD DRM render node.
 There is no software fallback for direct HLS; local recordings have their own
 separate VAAPI probe and software fallback.
 
+`quackback [video title]` (e.g. `.quackback Demo mit Mira`) is an
+authenticated, private owner command on Dog. It saves the latest completed
+GLStream segments to a local MP4. The optional title goes into the filename
+and MP4 metadata. `video_quackback_folder` defaults to `quackback/` under
+`<video_temp_folder>/video/`; it also accepts an absolute local path.
+The output directory must be private (mode 700). There is no upload or
+re-encoding. `video_quackback_duration` defaults to 30s, can be set up to
+120s, and accepts 0 to disable the RAM buffer; changes take effect on the next
+GLStream start. The buffer is limited to 96 MiB and clears when the stream stops.
+
 `$live movie` (owner only) marks events `--live=movie`. It
 transcribes the **default desktop output mix** (including other
 audible apps) through the shared local Qwen socket, using the configured speech
