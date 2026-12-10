@@ -14,7 +14,7 @@ from gdo.base.Application import Application
 from gdo.base.Render import Mode
 from gdo.core.GDT_Secret import GDT_Secret
 from gdo.core.GDT_Permission import GDT_Permission
-from gdo.video.DirectStream import DirectStream, active_asset, process_start
+from gdo.video.DirectStream import AUDIO_PLAYLIST, DirectStream, active_asset, hls_outputs, process_start
 from gdo.video.Recording import Recording
 from gdo.video.StreamAuth import authorized
 from gdo.video.module_video import module_video
@@ -159,13 +159,16 @@ class DirectStreamTest(unittest.TestCase):
                          command[command.index('-vf') + 1])
         self.assertEqual('h264_vaapi', command[command.index('-c:v') + 1])
         self.assertEqual('4M', command[command.index('-b:v') + 1])
-        self.assertEqual('1', command[command.index('-hls_time') + 1])
-        self.assertEqual('8', command[command.index('-hls_list_size') + 1])
+        self.assertEqual(['-f', 'tee'], command[-3:-1])
+        self.assertEqual(2, command[-1].count('hls_time=1:hls_list_size=8'))
+        self.assertEqual(1, command.count('-c:a'))
         self.assertEqual(command[command.index('-framerate') + 1], command[command.index('-g') + 1])
         for flag in ('-bf', '-idr_interval'):
             self.assertEqual('0', command[command.index(flag) + 1])
-        self.assertIn('/video.stream_asset.html?_asset=', command)
-        self.assertIn('/demo/video.stream_asset.html?_asset=', DirectStream.command(':0', 'speaker', 'mic', Path('/tmp/example'), '/demo/'))
+        self.assertEqual(2, command[-1].count('/video.stream_asset.html?_asset='))
+        self.assertIn('select=a', command[-1])
+        self.assertIn('/demo/video.stream_asset.html?_asset=',
+                      DirectStream.command(':0', 'speaker', 'mic', Path('/tmp/example'), '/demo/')[-1])
         with self.assertRaises(ValueError):
             DirectStream.command('http://example', 'speaker', 'mic', Path('/tmp/example'))
         with self.assertRaises(ValueError):
@@ -227,11 +230,15 @@ class DirectStreamTest(unittest.TestCase):
             directory.mkdir()
             playlist = directory / 'index.m3u8'
             playlist.write_text('#EXTM3U\n')
+            audio_playlist = directory / AUDIO_PLAYLIST
+            audio_playlist.write_text('#EXTM3U\n')
             info = {'run': directory.name, 'pid': os.getpid(), 'start': process_start(os.getpid())}
             (root / 'active.json').write_text(json.dumps(info))
             self.assertEqual(playlist, active_asset(root, 'index.m3u8'))
+            self.assertEqual(audio_playlist, active_asset(root, AUDIO_PLAYLIST))
             self.assertIsNone(active_asset(root, '../active.json'))
             self.assertIsNone(active_asset(root, 'segment_1.ts'))
+            self.assertIsNone(active_asset(root, 'audio_1.ts'))
             info['start'] = 'stale'
             (root / 'active.json').write_text(json.dumps(info))
             self.assertIsNone(active_asset(root, 'index.m3u8'))
@@ -243,6 +250,9 @@ class DirectStreamTest(unittest.TestCase):
             directory.mkdir()
             (directory / 'index.m3u8').write_text('x')
             (directory / 'segment_00000001.ts').write_text('x')
+            (directory / AUDIO_PLAYLIST).write_text('x')
+            (directory / 'audio_00000001.ts').write_text('x')
+            (directory / 'audio_00000002.ts.tmp').write_text('x')
             unrelated = root / 'other'
             unrelated.write_text('keep')
             manager = DirectStream(root)
@@ -342,11 +352,38 @@ class DirectStreamTest(unittest.TestCase):
 
     def test_asset_denies_access_before_reading_stream(self):
         from gdo.video.method.stream_asset import stream_asset
-        with patch('gdo.video.method.stream_asset.require_stream_access', return_value=False), \
-             patch('gdo.video.method.stream_asset.active_asset') as lookup:
-            result = stream_asset().gdo_execute()
-        self.assertIn('denied', result.render_txt().lower())
-        lookup.assert_not_called()
+        for name in ('index.m3u8', AUDIO_PLAYLIST, 'audio_00000001.ts'):
+            method = stream_asset().input('_asset', name)
+            with patch('gdo.video.method.stream_asset.require_stream_access', return_value=False), \
+                 patch('gdo.video.method.stream_asset.active_asset') as lookup:
+                result = method.gdo_execute()
+            self.assertIn('denied', result.render_txt().lower())
+            lookup.assert_not_called()
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'needs FFmpeg and ffprobe')
+    def test_audio_hls_output_has_same_aac_but_no_video(self):
+        with tempfile.TemporaryDirectory(prefix="radio:quote'pipe|test] ") as temporary:
+            directory = Path(temporary)
+            subprocess.run(
+                ['ffmpeg', '-hide_banner', '-loglevel', 'error',
+                 '-f', 'lavfi', '-i', 'color=blue:s=64x64:r=10',
+                 '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+                 '-map', '0:v', '-map', '1:a', '-c:v', 'mpeg2video', '-g', '10', '-bf', '0',
+                 '-c:a', 'aac', '-t', '2.3', '-f', 'tee', hls_outputs(directory, '/demo/')],
+                check=True, timeout=10)
+            asset_path = '/demo/video.stream_asset.html?_asset='
+            for name, prefix, codecs in (('index.m3u8', 'segment_', {'mpeg2video', 'aac'}),
+                                         (AUDIO_PLAYLIST, 'audio_', {'aac'})):
+                manifest = (directory / name).read_text()
+                segments = [line.removeprefix(asset_path) for line in manifest.splitlines()
+                            if line.startswith(asset_path + prefix)]
+                self.assertGreaterEqual(len(segments), 2)
+                self.assertNotIn(asset_path + ('audio_' if prefix == 'segment_' else 'segment_'), manifest)
+                for segment in segments:
+                    data = json.loads(subprocess.check_output(
+                        ['ffprobe', '-v', 'error', '-show_streams', '-of', 'json', str(directory / segment)],
+                        text=True, timeout=5))
+                    self.assertEqual(codecs, {track['codec_name'] for track in data['streams']})
 
 
 class StreamPresenceTest(unittest.IsolatedAsyncioTestCase):

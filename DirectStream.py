@@ -11,10 +11,34 @@ from pathlib import Path
 from gdo.video.Recording import Recording, audio_session_command
 
 RUN_NAME = re.compile(r'run-[a-zA-Z0-9_-]+\Z')
-ASSET_NAME = re.compile(r'(?:index\.m3u8|segment_\d{8}\.ts)\Z')
+AUDIO_PLAYLIST = 'audio.m3u8'
+ASSET_NAME = re.compile(r'(?:(?:index|audio)\.m3u8|(?:segment|audio)_[0-9]{8}\.ts)\Z')
 CAPTURE_FPS = 10
 SEGMENT_SECONDS = 1
 PLAYLIST_SEGMENTS = 8
+
+
+def _ffmpeg_escape(value, separators):
+    return ''.join(('\\' if char in "\\'" + separators else '') + char for char in str(value))
+
+
+def hls_outputs(directory, web_root):
+    def output(playlist, segment_prefix, audio_only=False):
+        options = {
+            'f': 'hls',
+            'hls_time': SEGMENT_SECONDS,
+            'hls_list_size': PLAYLIST_SEGMENTS,
+            'hls_flags': 'delete_segments+temp_file+independent_segments',
+            'hls_base_url': web_root + 'video.stream_asset.html?_asset=',
+            'hls_segment_filename': Path(directory) / (segment_prefix + '%08d.ts'),
+        }
+        if audio_only:
+            options.update(select='a', onfail='ignore')
+        # FFmpeg parses the tee destination and its muxer options separately.
+        muxer = ':'.join(f'{key}={_ffmpeg_escape(value, ":]")}' for key, value in options.items())
+        return _ffmpeg_escape(f'[{muxer}]{Path(directory) / playlist}', '|')
+
+    return '|'.join((output('index.m3u8', 'segment_'), output(AUDIO_PLAYLIST, 'audio_', True)))
 
 
 def amd_render_device():
@@ -87,11 +111,7 @@ class DirectStream:
                 '-filter_complex', '[1:a][2:a]amix=inputs=2:duration=longest:normalize=0:weights=0.5 0.5[a]',
                 '-map', '0:v:0', '-map', '[a]', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2,format=nv12,hwupload',
                 '-c:v', 'h264_vaapi', '-g', gop, '-bf', '0', '-idr_interval', '0', '-b:v', '4M',
-                '-c:a', 'aac', '-b:a', '96k', '-f', 'hls', '-hls_time', str(SEGMENT_SECONDS),
-                '-hls_list_size', str(PLAYLIST_SEGMENTS),
-                '-hls_flags', 'delete_segments+temp_file+independent_segments',
-                '-hls_base_url', web_root + 'video.stream_asset.html?_asset=',
-                '-hls_segment_filename', str(directory / 'segment_%08d.ts'), str(directory / 'index.m3u8')]
+                '-c:a', 'aac', '-b:a', '96k', '-f', 'tee', hls_outputs(directory, web_root)]
 
     def start(self, display, session_user, geometry=None):
         with self.lock:
@@ -149,7 +169,7 @@ class DirectStream:
             self.directory = None
             if directory and directory.parent == self.root and RUN_NAME.fullmatch(directory.name) and not directory.is_symlink():
                 for path in directory.iterdir():
-                    if not path.is_symlink() and (ASSET_NAME.fullmatch(path.name) or re.fullmatch(r'(?:index\.m3u8|segment_\d{8}\.ts)\.tmp', path.name)):
+                    if not path.is_symlink() and ASSET_NAME.fullmatch(path.name.removesuffix('.tmp')):
                         path.unlink(missing_ok=True)
                 directory.rmdir()
             return process is not None
