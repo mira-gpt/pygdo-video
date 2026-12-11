@@ -18,6 +18,7 @@ class ThoughtTranslationTest(GDOTestCase):
         self.worker.set_audio(True, language='ar')
         self.worker.set_translation(True, 'pl', 'ar')
         self.video = module_video()
+        self.video.get_config_val = MagicMock(return_value=None)
 
     async def asyncTearDown(self):
         self.worker.stop()
@@ -83,8 +84,9 @@ class ThoughtTranslationTest(GDOTestCase):
         self.assertEqual('أهلاً', self.worker.next_speech())
         self.assertIsNone(self.worker.next_translation())
 
-    async def test_failure_suppresses_both_outputs(self):
+    async def test_clear_suppresses_both_outputs(self):
         provider = MagicMock()
+        self.video.get_config_val.return_value = 'clear'
         with patch('gdo.base.ModuleLoader.ModuleLoader.instance', return_value=MagicMock(get_module=MagicMock(return_value=provider))), \
              patch('gdo.translate.GTranslate.GTranslate.translate', new=AsyncMock(side_effect=GTranslateError('fail'))), \
              patch('gdo.base.Logger.Logger.warning') as warning:
@@ -93,6 +95,26 @@ class ThoughtTranslationTest(GDOTestCase):
         self.assertEqual('', CommentaryTicker.snapshot()[0])
         self.assertIsNone(self.worker.next_speech())
         self.assertEqual(2, warning.call_count)
+
+    async def test_provider_failure_uses_original_for_both_outputs_by_default(self):
+        provider = MagicMock()
+        with (patch('gdo.base.ModuleLoader.ModuleLoader.instance', return_value=MagicMock(get_module=MagicMock(return_value=provider))),
+              patch('gdo.translate.GTranslate.GTranslate.translate', new=AsyncMock(side_effect=GTranslateError('fail'))),
+              patch('gdo.base.Logger.Logger.warning')):
+            self.worker.accept_commentary('Hello ␟ Welcome')
+            await self.video.translate_thought(self.worker, *self.worker.next_translation())
+        self.assertEqual('Hello', CommentaryTicker.snapshot()[0])
+        self.assertEqual('Welcome', self.worker.next_speech())
+
+    async def test_print_and_raise_when_translation_module_is_unavailable(self):
+        with (patch('gdo.base.ModuleLoader.ModuleLoader.instance', return_value=MagicMock(get_module=MagicMock(return_value=None))),
+              patch('gdo.base.Logger.Logger.warning')):
+            self.video.get_config_val.return_value = 'print'
+            result = await self.video.translate_thought_text('Hello', 'en', 'de')
+            self.assertEqual('Thought translation is unavailable.', result)
+            self.video.get_config_val.return_value = 'raise'
+            with self.assertRaisesRegex(RuntimeError, 'Thought translation is unavailable'):
+                await self.video.translate_thought_text('Hello', 'en', 'de')
 
     async def test_stale_translation_is_not_published(self):
         generation = self.worker.translation_generation
@@ -131,3 +153,4 @@ class ThoughtTranslationTest(GDOTestCase):
         with patch('gdo.core.GDO_Permission.GDO_Permission.table'):
             config = {field.get_name(): field for field in self.video.gdo_module_config()}
         self.assertFalse(config['video_thoughts_translate'].get_value())
+        self.assertEqual('keep', config['video_thoughts_on_error'].get_initial())

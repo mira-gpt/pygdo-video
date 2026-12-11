@@ -1,4 +1,6 @@
 mt_video_duckmoods = "Entenstimmungen"
+cfg_video_thoughts_on_error = "Verhalten bei Übersetzungsfehlern"
+tt_video_thoughts_on_error = "keep: Original behalten; raise: Ausnahme auslösen; print: Fehlertext anzeigen; clear: Text leeren."
 cfg_video_quackback_duration = "Quackback-Dauer"
 tt_video_quackback_duration = "So lange hält der GLStream einen Rückblick im RAM. Standard 30s; 0 schaltet ihn aus. Gilt ab dem nächsten GLStream-Start."
 cfg_video_quackback_folder = "Quackback-Ordner"

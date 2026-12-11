@@ -24,8 +24,8 @@ class VideoConfigTest(unittest.TestCase):
              patch('gdo.core.GDT_Permission.GDO_Permission.table'):
             fields = {field._name: field for field in module_video().gdo_module_config()}
         self.assertEqual(set(fields), {'video_mode', 'video_monitor', 'video_gdo_stream_key', 'video_desktop_url', 'video_bg_image_url', 'video_overlay_image_url', 'video_file_url',
-                                      'video_webcam_url', 'video_output_device',
-                              'video_duck_overlay', 'video_mic_overlay', 'video_duck3d_overlay', 'video_duck3d_pythonpath', 'video_output_preview', 'video_preview_w', 'video_preview_h', 'video_live', 'video_live_buffer', 'video_stream_sidebar', 'video_show_various_folder', 'video_show_ws_chat', 'live_stream_needs_auth', 'live_stream_watch_permission', 'video_timer_frequency', 'video_commentary_log', 'video_temp_folder', 'video_thoughts_overlay', 'video_thoughts_audio', 'video_thoughts_translate', 'video_ticker_translate'})
+                              'video_webcam_url', 'video_output_device', 'video_record_vaapi',
+                              'video_duck_overlay', 'video_mic_overlay', 'video_duck3d_overlay', 'video_duck3d_pythonpath', 'video_output_preview', 'video_preview_w', 'video_preview_h', 'video_live', 'video_live_buffer', 'video_stream_sidebar', 'video_show_various_folder', 'video_show_ws_chat', 'live_stream_needs_auth', 'live_stream_watch_permission', 'video_timer_frequency', 'video_commentary_log', 'video_temp_folder', 'video_thoughts_overlay', 'video_thoughts_audio', 'video_thoughts_translate', 'video_thoughts_on_error', 'video_ticker_translate', 'video_quackback_duration', 'video_quackback_folder'})
         self.assertEqual(fields['video_ticker_translate'].get_initial(), '0')
         self.assertEqual(fields['video_mode'].get_initial(), 'off')
         self.assertEqual(fields['video_monitor'].get_initial(), '2')

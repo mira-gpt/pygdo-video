@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Literal
 from gdo.base.GDO_Module import GDO_Module
 from gdo.base.GDO import GDO
 from gdo.base.GDT import GDT
+from gdo.base.TranslationPolicy import TranslationErrorMode
 from gdo.core.GDT_Bool import GDT_Bool
 from gdo.core.GDT_Enum import GDT_Enum
 from gdo.core.GDT_Path import GDT_Path
@@ -97,6 +98,8 @@ class module_video(GDO_Module):
             GDT_Bool('video_thoughts_overlay').not_null().initial('0').tooltip('tt_video_thoughts_overlay'),
             GDT_Bool('video_thoughts_audio').not_null().initial('0').tooltip('tt_video_thoughts_audio'),
             GDT_Bool('video_thoughts_translate').not_null().initial('0').tooltip('tt_video_thoughts_translate'),
+            GDT_Enum('video_thoughts_on_error').choices({mode.value: mode.value for mode in TranslationErrorMode})
+            .not_null().initial('keep').tooltip('tt_video_thoughts_on_error'),
             GDT_Bool('video_ticker_translate').not_null().initial('0').tooltip('tt_video_ticker_translate'),
         ]
 
@@ -285,6 +288,13 @@ class module_video(GDO_Module):
         if worker and (not task or task.done()):
             if pending := worker.next_translation():
                 self._thought_translate_task = asyncio.create_task(self.translate_thought(worker, *pending))
+                self._thought_translate_task.add_done_callback(self.thought_translation_done)
+
+    @staticmethod
+    def thought_translation_done(task):
+        from gdo.base.Logger import Logger
+        if not task.cancelled() and (error := task.exception()):
+            Logger.warning(f'Thought translation task stopped ({type(error).__name__}).')
 
     async def ticker_translation_tick(self):
         from gdo.base.Application import Application
@@ -327,16 +337,17 @@ class module_video(GDO_Module):
         results = dict(zip(jobs, await asyncio.gather(*(self.translate_thought_text(*job) for job in jobs)), strict=True))
         worker.publish_translation(results.get(visible_job), results.get(speech_job), generation)
 
-    @staticmethod
-    async def translate_thought_text(original, source, target):
+    async def translate_thought_text(self, original, source, target):
         from gdo.base.Logger import Logger
         from gdo.base.ModuleLoader import ModuleLoader
         if source == target:
             return original
+        on_error = TranslationErrorMode(self.get_config_val('video_thoughts_on_error') or 'keep')
         module = ModuleLoader.instance().get_module('translate')
         if not module or not module.is_enabled():
-            Logger.warning('Thought translation unavailable; untranslated output suppressed.')
-            return None
+            error = RuntimeError('Thought translation is unavailable.')
+            Logger.warning(f'{error} Fallback: {on_error.value}.')
+            return on_error.fallback(original, error)
         from gdo.translate.GTranslate import GTranslate, GTranslateError
         try:
             translated = (await GTranslate.translate(original, source=source, target=target,
@@ -344,9 +355,9 @@ class module_video(GDO_Module):
             if not translated.strip():
                 raise GTranslateError('Empty translation')
             return translated
-        except GTranslateError:
-            Logger.warning('Thought translation failed; untranslated output suppressed.')
-            return None
+        except GTranslateError as error:
+            Logger.warning(f'{error} Thoughts fallback: {on_error.value}.')
+            return on_error.fallback(original, error)
 
     async def translate_movie_caption(self, text, source):
         from gdo.base.ModuleLoader import ModuleLoader
