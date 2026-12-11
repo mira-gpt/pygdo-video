@@ -2,11 +2,20 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from gdo.core.Connector import Connector
+from gdo.core.method.launch import launch
 from gdo.video.connector.Video import Video
 from gdo.video.module_video import module_video
 
 
 class VideoConnectorLifecycleTest(unittest.IsolatedAsyncioTestCase):
+    def test_video_is_allowed_at_local_launch_level(self):
+        server = MagicMock()
+        server.get_connector_name.return_value = 'video'
+        with patch.object(Connector, 'AVAILABLE', {'video': Video}), \
+             patch.object(launch, 'LAUNCH_LEVEL', 3):
+            self.assertTrue(launch.server_allowed(server))
+
     async def test_install_creates_one_video_server(self):
         module = module_video()
         with patch('gdo.video.module_video.GDO_Server.get_by_connector', side_effect=[None, object()]), \

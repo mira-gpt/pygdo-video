@@ -9,6 +9,10 @@ from gdo.core.Connector import Connector
 
 
 class Video(Connector):
+    @classmethod
+    def gdo_launch_level(cls) -> int:
+        return 3
+
     async def gdo_connect(self):
         from gdo.base.ModuleLoader import ModuleLoader
         from gdo.video.method.stream_control import start_gl_stream
