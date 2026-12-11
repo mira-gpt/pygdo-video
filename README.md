@@ -91,8 +91,10 @@ Leave it unset to allow public access subject to the stream key. When configured
 viewers need an authenticated web session with that permission; external HLS
 players must also provide that session. Invalid configured permissions deny access.
 `video_gdo_stream_key` is optional: when set, the viewer also uses HTTP Basic
-authentication over HTTPS; never send the password in a URL. The stream is off
-after Dog restarts. HLS-capable clients such as VLC can open the playlist; some
+authentication over HTTPS; never send the password in a URL. Dog remembers a
+successful stream start and resumes it when the screensharing overlay is back.
+Stopping GLStream explicitly clears that state. A stream started by the show
+preset is only restored in show mode. HLS-capable clients can open the playlist; some
 browsers use the locally installed `hls.js` dependency, while clients such as
 VLC can open the playlist directly. Install the video module's npm dependencies
 before using the browser player. Browser support depends on Media Source

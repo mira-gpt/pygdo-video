@@ -37,6 +37,19 @@ class module_video(GDO_Module):
     gdo_compact_text_help = True
     connector = VideoConnector()
 
+    def glstream_resume_mode(self):
+        from gdo.base.GDO_ModuleVal import GDO_ModuleVal
+        state = GDO_ModuleVal.table().get_by_vals({
+            'mv_module': self.get_id(), 'mv_key': 'glstream_resume_mode',
+        })
+        return state.gdo_val('mv_val') if state else 'off'
+
+    def remember_glstream(self, mode):
+        from gdo.base.GDO_ModuleVal import GDO_ModuleVal
+        GDO_ModuleVal.blank({
+            'mv_module': self.get_id(), 'mv_key': 'glstream_resume_mode', 'mv_val': mode,
+        }).soft_replace()
+
     def gdo_friendencies(self) -> list:
         return ['audio', 'translate']
 
@@ -138,6 +151,7 @@ class module_video(GDO_Module):
         self.video_timer = VideoTimer()
         self.recorder = Recording()
         self.direct_stream = DirectStream(Application.files_path('secret_video_stream'), Application.config('core.web_root') or '/')
+        self.glstream_lock = asyncio.Lock()
         self.stream_presence = StreamPresence(Application.EVENTS.publish)
 
     def gdo_subscribe_events(self):

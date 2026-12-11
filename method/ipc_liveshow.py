@@ -40,7 +40,7 @@ class ipc_liveshow(Method):
         if not isinstance(video.connector, DesktopOverlay) or not video.connector.is_running():
             raise RuntimeError('GL stream requires the running screensharing overlay')
         if not video.direct_stream.active():
-            await start_gl_stream(video)
+            await start_gl_stream(video, mode='show')
             video._show_stream_run = video.direct_stream.directory
 
     @staticmethod
@@ -51,7 +51,8 @@ class ipc_liveshow(Method):
         if not video:
             return
         stream_run = getattr(video, '_show_stream_run', None)
-        if stream_run is not None and stream_run == video.direct_stream.directory:
+        if (video.glstream_resume_mode() == 'show'
+                or (stream_run is not None and stream_run == video.direct_stream.directory)):
             await stop_gl_stream(video)
         video._show_stream_run = None
         if getattr(video, '_show_meter_started', False) is True:

@@ -196,7 +196,7 @@ class LiveShowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual('/stream/run-preset', video._show_stream_run)
         self.assertEqual([('video.ipc_duck3d', ['1']), ('video.ipc_mic', ['1']),
                           ('video.ipc_thoughts', ['1', '1'])], [call.args for call in send.await_args_list])
-        start.assert_awaited_once_with(video)
+        start.assert_awaited_once_with(video, mode='show')
 
     async def test_off_only_stops_stream_and_meter_owned_by_preset(self):
         video, audio = MagicMock(), MagicMock()

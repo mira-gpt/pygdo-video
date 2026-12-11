@@ -9,7 +9,21 @@ from gdo.core.GDT_Bool import GDT_Bool
 from gdo.video.module_video import module_video
 
 
-async def start_gl_stream(module):
+async def start_gl_stream(module, *, mode='manual', restoring=False):
+    async with module.glstream_lock:
+        if restoring and module.glstream_resume_mode() != mode:
+            return False
+        await _start_gl_stream(module)
+        if not restoring:
+            try:
+                module.remember_glstream(mode)
+            except Exception:
+                await asyncio.to_thread(module.direct_stream.stop)
+                raise
+        return True
+
+
+async def _start_gl_stream(module):
     from gdo.audio.module_audio import module_audio
 
     audio = module_audio.instance()
@@ -30,10 +44,15 @@ async def start_gl_stream(module):
         raise RuntimeError('Direct stream encoder stopped immediately')
 
 
-async def stop_gl_stream(module):
-    stopped = await asyncio.to_thread(module.direct_stream.stop)
-    await module.stream_presence.expire(all_viewers=True)
-    return stopped
+async def stop_gl_stream(module, *, remember=True):
+    async with module.glstream_lock:
+        try:
+            if remember:
+                module.remember_glstream('off')
+        finally:
+            stopped = await asyncio.to_thread(module.direct_stream.stop)
+            await module.stream_presence.expire(all_viewers=True)
+        return stopped
 
 
 class stream_control(Method):
