@@ -37,6 +37,7 @@ class GothMotionTest(unittest.TestCase):
         source = Duck3DSource.__new__(Duck3DSource)
         source.mode = 'idle'
         source.music_beat = None
+        source.mixxx_music = None
         source.lock = threading.Lock()
         source.process = MagicMock()
         source.update(mode='xmas')
@@ -201,7 +202,8 @@ class Duck3DWorkerTest(unittest.TestCase):
             source.update(mode='lol')
             source.update(mode='hello')
             # Exercise the mode without opening the real PulseAudio session.
-            with patch('gdo.audio.module_audio.module_audio.instance'), patch('gdo.video.MusicBeat.MusicBeat'):
+            with patch('gdo.audio.module_audio.module_audio.instance'), patch('gdo.video.MusicBeat.MusicBeat'), \
+                    patch('gdo.video.MixxxMusic.MixxxMusic'):
                 source.update(mode='music')
             source.update(mode='drunk')
             source.update(mode='teacher')

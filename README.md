@@ -147,6 +147,24 @@ Optional dependencies are listed in `requirements-duck3d.txt`; installing them
 does not activate the renderer. The current model has a beak rig; body and eye
 motion are procedural pending authored animation clips.
 
+In `music` mode, the duck still listens to the live audio monitor. If
+Mixxx supplies the transport for a playing track with offline analysis, the
+tracked pitches appear on a five-line staff, bass/mid/treble drive body motion
+and the beat grid drives alternating feet. Feet rise immediately and ease down.
+Tracks lacking analysis keep the live reaction but get no melody staff.
+
+Run the Mixxx analysis tool with Essentia before the song plays. Append
+`.mixxx.json` to the complete audio filename:
+
+```bash
+python tools/melody_analysis.py --bars --visuals /music/song.flac > /music/song.flac.mixxx.json
+```
+
+Use Mixxx’s private socket under the same Unix user as Dog. The duck subscribes
+once and advances locally between transport anchors. While the subscription
+is active, PyGDO subscribers can listen to `dj.transport` for the original
+event dictionary (including deck, position, rate and mixer fields when sent).
+
 Panda3D renders offscreen with OpenGL and reads into a reusable texture.
 The desktop overlay takes only the latest fresh frame and transfers 150×150
 transparent pixels with fast lossless compression, avoiding PNG encode/decode

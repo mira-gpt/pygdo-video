@@ -48,10 +48,14 @@ class MusicBeatTest(unittest.TestCase):
         source.feature_sent = 0
         source.music_beat = MagicMock()
         source.music_beat.snapshot.return_value = (3, .4, 'snare')
+        source.mixxx_music = None
+        source.music_previous = 'monitor', 2
+        source.music_counter = 2
         source.update = MagicMock()
         with patch('gdo.video.Duck3DSource.time.monotonic', return_value=10):
             source.snapshot()
-        source.update.assert_called_once_with(beat=3, music_volume=.4, beat_kind='snare')
+        source.update.assert_called_once_with(beat=3, music_volume=.4, beat_kind='snare',
+                                              music_bands=None, music_score=None, music_grid=None)
 
     def test_volume_is_smoothed_and_tracks_overall_loudness(self):
         quiet, loud = OnsetDetector(), OnsetDetector()
@@ -74,12 +78,17 @@ class MusicBeatTest(unittest.TestCase):
         source.process = MagicMock()
         source.mode = 'idle'
         source.music_beat = None
+        source.mixxx_music = None
         audio = MagicMock()
-        audio.get_config_val.return_value = 'desktop-user'
+        audio.get_config_val.side_effect = lambda name: dict(
+            audio_output_session_user='desktop-user', audio_mixxx_socket='/tmp/mix-test.sock')[name]
         with patch('gdo.audio.module_audio.module_audio.instance', return_value=audio), \
-                patch('gdo.video.MusicBeat.MusicBeat') as beat:
+                patch('gdo.video.MusicBeat.MusicBeat') as beat, \
+                patch('gdo.video.MixxxMusic.MixxxMusic') as mixxx:
             source.update(mode='music')
             beat.assert_called_once_with('desktop-user')
+            self.assertEqual('/tmp/mix-test.sock', str(mixxx.call_args.args[0]))
             source.update(mode='idle')
             beat.return_value.close.assert_called_once()
+            mixxx.return_value.close.assert_called_once()
             self.assertIsNone(source.music_beat)

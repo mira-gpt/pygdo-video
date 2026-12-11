@@ -23,6 +23,9 @@ class Duck3DSource:
         self.mode = 'idle'
         self.feature_sent = 0.0
         self.music_beat = None
+        self.mixxx_music = None
+        self.music_counter = 0
+        self.music_previous = None
         if pythonpath:
             env = dict(os.environ if env is None else env)
             env['PYTHONPATH'] = pythonpath + os.pathsep + env.get('PYTHONPATH', '')
@@ -58,10 +61,20 @@ class Duck3DSource:
             if self.music_beat:
                 self.music_beat.close()
                 self.music_beat = None
+            if self.mixxx_music:
+                self.mixxx_music.close()
+                self.mixxx_music = None
+            self.music_counter = 0
+            self.music_previous = None
             if state['mode'] == 'music':
                 from gdo.audio.module_audio import module_audio
+                from gdo.audio.mixxx_socket import socket_path
+                from gdo.video.MixxxMusic import MixxxMusic
                 from gdo.video.MusicBeat import MusicBeat
-                self.music_beat = MusicBeat(module_audio.instance().get_config_val('audio_output_session_user') or None)
+                audio = module_audio.instance()
+                configured = audio.get_config_val('audio_mixxx_socket')
+                self.music_beat = MusicBeat(audio.get_config_val('audio_output_session_user') or None)
+                self.mixxx_music = MixxxMusic(socket_path(configured))
         try:
             with self.lock:
                 self.process.stdin.write((json.dumps(state) + '\n').encode())
@@ -72,9 +85,19 @@ class Duck3DSource:
 
     def _send_features(self):
         now = time.monotonic()
-        if self.mode == 'music' and self.music_beat and now - self.feature_sent >= .05:
-            beat, volume, kind = self.music_beat.snapshot()
-            self.update(beat=beat, music_volume=volume, beat_kind=kind)
+        if self.mode == 'music' and self.music_beat and now - self.feature_sent >= .02:
+            features = self.mixxx_music.snapshot(now) if self.mixxx_music else None
+            origin = 'mixxx'
+            if features is None:
+                origin = 'monitor'
+                beat, volume, kind = self.music_beat.snapshot()
+                features = {'beat': beat, 'music_volume': volume, 'beat_kind': kind,
+                            'music_bands': None, 'music_score': None, 'music_grid': None}
+            current = origin, features['beat']
+            if self.music_previous and self.music_previous[0] == origin:
+                self.music_counter += max(0, current[1] - self.music_previous[1])
+            self.music_previous = current
+            self.update(**dict(features, beat=self.music_counter))
             self.feature_sent = now
         elif self.mode == 'metal' and now - self.feature_sent >= .1:
             from gdo.audio.meter import MicrophoneMeter
@@ -107,6 +130,9 @@ class Duck3DSource:
         raise RuntimeError('3D duck renderer did not produce a frame')
 
     def close(self):
+        if self.mixxx_music:
+            self.mixxx_music.close()
+            self.mixxx_music = None
         if self.music_beat:
             self.music_beat.close()
             self.music_beat = None

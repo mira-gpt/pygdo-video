@@ -42,6 +42,52 @@ def music_sway(elapsed):
     return 1.5 * math.sin(elapsed * 1.7), 2.0 * math.sin(elapsed * 1.7)
 
 
+def staff_pitch(midi):
+    """Return steps relative to treble staff's center line (B4), and sharp."""
+    octave, semitone = divmod(midi, 12)
+    step = (0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6)[semitone]
+    return (octave - 5) * 7 + step - 6, semitone in (1, 3, 6, 8, 10)
+
+
+def staff_ledger_steps(step):
+    if step >= 6:
+        return range(6, step + 1, 2)
+    if step <= -6:
+        return range(-6, step - 1, -2)
+    return ()
+
+
+def foot_morph(previous, target, elapsed):
+    if target >= previous:
+        return target
+    result = target + (previous - target) * math.exp(-max(0., elapsed) / .065)
+    return 0. if result < .001 else result
+
+
+def mixxx_choreography(grid, bands):
+    """Four-bar phrase driven by file-based beat phase and spectral levels."""
+    bass, mids, treble = bands
+    if grid is None:
+        return 6 * bass, 4 * (mids - treble), .025 * bass, 1 - .025 * bass, (0., 0.)
+    beat, phase, meter = grid
+    bar = beat // meter % 4
+    downbeat = beat % meter == 0
+    pulse = math.sin(math.pi * phase / .74) if phase < .74 else 0
+    side = -1 if beat % 2 == 0 else 1
+    nod = (5 + 6 * bass) * pulse
+    roll = side * (3 + 6 * mids) * pulse
+    lift = (.055 + .035 * bass) * max(0., 1 - phase / .74)
+    feet = (lift, 0.) if side < 0 else (0., lift)
+    if bar == 1:
+        roll *= 1.45
+    elif bar == 2:
+        nod *= 1.45
+    elif bar == 3 and downbeat:
+        feet = (lift, lift)
+    height = .04 * bass * pulse + (.06 * pulse if bar == 3 and downbeat else 0)
+    return nod, roll + 3 * treble * math.sin(math.tau * phase), height, 1 - .04 * pulse, feet
+
+
 def christmas_motion(elapsed):
     """A gentle sway and occasional hop with a slipping, recovering hat."""
     cycle = elapsed % 12.0
@@ -76,7 +122,8 @@ class MusicSteps:
     def onset(self, now, kind='unknown'):
         if self.last is not None:
             elapsed = now - self.last
-            if elapsed < (.095 if kind in ('bass', 'snare') else max(.28, self.interval * .62)):
+            if elapsed < (.095 if kind in ('bass', 'snare', 'grid', 'downbeat')
+                          else max(.28, self.interval * .62)):
                 return
             if .28 <= elapsed <= 1.2:
                 self.interval += .25 * (elapsed - self.interval)
@@ -101,7 +148,7 @@ class MusicSteps:
         duration = self.tap_duration
         if not 0 <= age < duration:
             return 0.0
-        return .065 * math.sin(math.pi * age / duration)
+        return .065 * (1 - age / duration)
 
 
 def metal_head_pitch(pulse):
@@ -1174,6 +1221,42 @@ def main():
         note.setLightOff()
         note.hide()
         notes.append(note)
+    sheet = base.render2d.attachNewNode('melody staff')
+    staff_lines = LineSegs('five staff lines')
+    staff_lines.setColor(.92, .86, .65, .9)
+    for step in (-4, -2, 0, 2, 4):
+        z = step * .025
+        staff_lines.moveTo(-.87, 0, z)
+        staff_lines.drawTo(.87, 0, z)
+    sheet.attachNewNode(staff_lines.create())
+    sheet.setZ(.67)
+    sheet.hide()
+    score_nodes = []
+    for _ in range(16):
+        glyph = sheet.attachNewNode('staff note')
+        ink = LineSegs('note head and stem')
+        ink.setThickness(2)
+        for point in range(17):
+            angle = point * math.tau / 16
+            (ink.moveTo if point == 0 else ink.drawTo)(
+                .021 * math.cos(angle), 0, .013 * math.sin(angle))
+        ink.moveTo(.021, 0, 0)
+        ink.drawTo(.021, 0, .071)
+        glyph.attachNewNode(ink.create())
+        accidental = LineSegs('sharp')
+        for x in (-.039, -.029):
+            accidental.moveTo(x, 0, -.017)
+            accidental.drawTo(x + .005, 0, .017)
+        for z in (-.006, .006):
+            accidental.moveTo(-.046, 0, z -.003)
+            accidental.drawTo(-.022, 0, z + .003)
+        sharp = glyph.attachNewNode(accidental.create())
+        segment = LineSegs('ledger line')
+        segment.moveTo(-.034, 0, 0)
+        segment.drawTo(.034, 0, 0)
+        ledger_geom = segment.create()
+        ledgers = [glyph.attachNewNode(ledger_geom.makeCopy()) for _ in range(5)]
+        score_nodes.append((glyph, sharp, ledgers))
     lens = OrthographicLens()
     lens.setFilmSize(2.7, 2.7)
     base.cam.node().setLens(lens)
@@ -1206,8 +1289,24 @@ def main():
                         state['envelope'] = []
                     if type(request.get('beat')) is int and 0 <= request['beat'] < 2**53:
                         state['beat'] = request['beat']
-                    if request.get('beat_kind') in ('bass', 'snare', 'unknown'):
+                    if request.get('beat_kind') in ('bass', 'snare', 'grid', 'downbeat', 'unknown'):
                         state['beat_kind'] = request['beat_kind']
+                    bands = request.get('music_bands')
+                    if 'music_bands' in request:
+                        state['music_bands'] = tuple(bands) if isinstance(bands, list) and len(bands) == 3 and all(
+                            type(value) in (float, int) and 0 <= value <= 1 for value in bands) else None
+                    grid = request.get('music_grid')
+                    if 'music_grid' in request:
+                        state['music_grid'] = grid if isinstance(grid, list) and len(grid) == 3 and (
+                            type(grid[0]) is int and grid[0] >= 0 and
+                            type(grid[1]) in (int, float) and 0 <= grid[1] <= 1 and
+                            type(grid[2]) is int and 1 <= grid[2] <= 32) else None
+                    score = request.get('music_score')
+                    if 'music_score' in request:
+                        state['music_score'] = [note for note in score[:16] if isinstance(note, list) and
+                            len(note) == 3 and type(note[0]) is int and 0 <= note[0] <= 127 and
+                            type(note[1]) in (float, int) and 0 <= note[1] <= 1 and
+                            type(note[2]) is bool] if isinstance(score, list) else None
                     volume = request.get('music_volume')
                     if isinstance(volume, (int, float)) and math.isfinite(volume):
                         state['music_volume'] = max(0.0, min(1.0, volume))
@@ -1286,6 +1385,7 @@ def main():
     music_pulse = 0.0
     music_pose_current = (0.0, 0.0, 0.0, 1.0)
     music_frame_time = time.monotonic()
+    music_feet = [0., 0.]
     last_beat = 0
     note_started = [0.0] * len(notes)
     next_note = 0
@@ -1303,6 +1403,9 @@ def main():
                 beat = state['beat']
                 beat_kind = state['beat_kind']
                 music_volume = state['music_volume']
+                music_bands = state.get('music_bands')
+                music_grid = state.get('music_grid')
+                music_score = state.get('music_score')
             if not running:
                 break
             if mode_start != transition_stamp:
@@ -1569,6 +1672,7 @@ def main():
                 music_pulse = music_bounce(music_pulse, gain)
             else:
                 music_pulse = 0.0
+                music_feet = [0., 0.]
                 music_pose_current = (0.0, 0.0, 0.0, 1.0)
                 last_beat = 0
                 note_started = [0.0] * len(notes)
@@ -1637,16 +1741,47 @@ def main():
             else:
                 halo.hide()
             if mode == 'music':
-                music_pose_current = music_smooth(music_pose_current, music_pose(music_pulse, music_steps.step), now - music_frame_time)
-                pitch, roll, height, _ = music_pose_current
-                sway_pitch, sway_roll = music_sway(now - mode_start)
-                root.setP(pitch + sway_pitch)
-                root.setR(roll + sway_roll)
+                if music_bands is not None:
+                    pitch, roll, height, scale, analyzed_feet = mixxx_choreography(music_grid, music_bands)
+                    music_pose_current = pitch, roll, height, scale
+                    root.setP(pitch)
+                    root.setR(roll)
+                else:
+                    music_pose_current = music_smooth(music_pose_current, music_pose(music_pulse, music_steps.step), now - music_frame_time)
+                    pitch, roll, height, _ = music_pose_current
+                    sway_pitch, sway_roll = music_sway(now - mode_start)
+                    root.setP(pitch + sway_pitch)
+                    root.setR(roll + sway_roll)
                 root.setZ(height)
+            music_dt = now - music_frame_time
             music_frame_time = now
+            if mode == 'music' and music_score is not None:
+                sheet.show()
+                for index, (glyph, sharp, ledgers) in enumerate(score_nodes):
+                    if index >= len(music_score):
+                        glyph.hide()
+                        continue
+                    midi, x, active = music_score[index]
+                    step, accidental = staff_pitch(midi)
+                    if not -14 <= step <= 14:
+                        glyph.hide()
+                        continue
+                    glyph.setPos(-.80 + 1.6 * x, 0, step * .025)
+                    glyph.setColor(1, .73, .20, 1) if active else glyph.setColor(.94, .88, .70, 1)
+                    sharp.show() if accidental else sharp.hide()
+                    ledger_steps = tuple(staff_ledger_steps(step))
+                    for j, line in enumerate(ledgers):
+                        if j < len(ledger_steps):
+                            line.setZ((ledger_steps[j] - step) * .025)
+                            line.show()
+                        else:
+                            line.hide()
+                    glyph.show()
+            else:
+                sheet.hide()
             for index, note in enumerate(notes):
                 age = now - note_started[index]
-                if mode == 'music' and note_started[index] and 0 <= age < 1.5:
+                if mode == 'music' and music_bands is None and note_started[index] and 0 <= age < 1.5:
                     phase = age / 1.5
                     note.setPos(.65 + .12 * math.sin(age * 2 + index), -.4, 1.25 + phase * 1.0)
                     note.setColorScale(1, .7, .5, 1)
@@ -1766,7 +1901,8 @@ def main():
                     if mode == 'ouch':
                         lift = max(0, math.sin((time.monotonic() - mode_start) * 7 + index * math.pi)) * .22
                     elif mode == 'music':
-                        lift = music_steps.lift(index, now)
+                        lift = analyzed_feet[index] if music_bands is not None else music_steps.lift(index, now)
+                        lift = music_feet[index] = foot_morph(music_feet[index], lift, music_dt)
                     else:
                         lift = max(0, math.sin(t * 5 + index * math.pi)) * .08 if mode in ('quacking', 'lol') else 0
                     foot.setZ(.16 + lift)
@@ -1786,6 +1922,8 @@ def main():
                 pupil.setSx(1 - .7 * scowl if mode == 'angry' else 1.65 if mode == 'trip' else 1)
             if blend < 1:
                 for (node, prop), start_value in zip(nodes, origin):
+                    if mode == 'music' and prop == 'Z' and node.getName() in ('Foot', 'Foot.001'):
+                        continue
                     target_value = getattr(node, 'get' + prop)()
                     getattr(node, 'set' + prop)(start_value + (target_value - start_value) * blend)
             index = int((time.monotonic() - speech_start) * 1000 / step_ms)
