@@ -79,32 +79,56 @@ class RecordingTest(unittest.TestCase):
             run.side_effect = None
             self.assertEqual('/dev/dri/renderD128', Recording.vaapi_device('desktop-user'))
 
-    def test_private_recording_lifecycle_and_duplicate_start(self):
+    def test_private_recording_restart_finalizes_old_before_starting_new(self):
         with tempfile.TemporaryDirectory() as directory:
             recorder = Recording(Path(directory) / 'recordings')
             process = MagicMock()
             process.poll.return_value = None
             process.returncode = 0
+            replacement = MagicMock()
+            replacement.poll.return_value = None
+            replacement.returncode = 0
+            encoders = iter((process, replacement))
+            actions = []
             original_popen = subprocess.Popen
             def start_process(command, *args, **kwargs):
                 if command[0] == 'python3' and 'recording_encoder.py' in command[1]:
-                    return process
+                    actions.append('start')
+                    return next(encoders)
                 return original_popen(command, *args, **kwargs)
-            with patch.object(recorder, 'pulse_default', side_effect=['speakers', 'microphone']), \
-                    patch.object(recorder, 'remux') as remux, \
+            with patch.object(recorder, 'pulse_default', side_effect=['speakers', 'microphone'] * 2), \
+                    patch.object(recorder, 'filename', return_value='20261212_000000_Demo_mit_Mira.mkv'), \
+                    patch.object(recorder, 'remux', side_effect=lambda: actions.append(recorder.path)), \
                     patch('gdo.video.Recording.subprocess.Popen', side_effect=start_process):
                 path = recorder.start(':0.0', None, title='Demo mit Mira')
                 self.assertTrue(path.is_file())
                 self.assertTrue(path.name.endswith('_Demo_mit_Mira.mkv'))
                 self.assertEqual(0o600, path.stat().st_mode & 0o777)
                 self.assertEqual(0o700, path.parent.stat().st_mode & 0o777)
-                with self.assertRaises(RuntimeError):
-                    recorder.start(':0.0', None)
-                self.assertTrue(recorder.stop())
-                remux.assert_called_once()
+                next_path = recorder.start(':0.0', None, title='Demo mit Mira')
+                self.assertEqual(['start', path, 'start'], actions)
+                self.assertNotEqual(path, next_path)
+                self.assertTrue(path.is_file())
+                self.assertTrue(next_path.is_file())
                 process.stdin.write.assert_called_once_with(b'q\n')
+                self.assertTrue(recorder.active())
+                self.assertTrue(recorder.stop())
                 self.assertFalse(recorder.active())
                 self.assertFalse(recorder.stop())
+
+    def test_restart_aborts_when_old_encoder_cannot_be_finalized(self):
+        with tempfile.TemporaryDirectory() as directory:
+            recorder = Recording(Path(directory) / 'recordings')
+            old_path = recorder.directory / 'old.mkv'
+            failed = MagicMock()
+            failed.poll.return_value = 1
+            failed.returncode = 1
+            recorder.path, recorder.process = old_path, failed
+            with patch.object(recorder, 'pulse_default', side_effect=['speakers', 'microphone']):
+                with self.assertRaisesRegex(RuntimeError, 'incomplete'):
+                    recorder.start(':0.0', None)
+            self.assertEqual(old_path, recorder.path)
+            self.assertEqual([], list(recorder.directory.iterdir()))
 
     def test_recording_without_microphone_uses_system_audio(self):
         command = Recording.command(':0.0', 'speakers', None, None, '/tmp/example.mkv')

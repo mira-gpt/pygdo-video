@@ -92,9 +92,6 @@ class Recording:
 
     def start(self, display, session_user, geometry=None, *, title: str | None = None, prefer_vaapi=False):
         with self.lock:
-            if self.active():
-                raise RuntimeError('Recording is already running')
-            self.stop()
             sink = self.pulse_default('sink', session_user)
             try:
                 source = self.pulse_default('source', session_user)
@@ -109,16 +106,33 @@ class Recording:
             owner, permissions = status.stdout.strip().split()
             if int(owner) != account.pw_uid or int(permissions, 8) & 0o077:
                 raise RuntimeError('Recording directory must belong to the audio user and be private (mode 700)')
-            self.path = directory / self.filename(title)
-            self.session_user = session_user
-            reserve = 'import os,sys; fd=os.open(sys.argv[1],os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600); os.close(fd)'
-            subprocess.run(audio_session_command(['python3', '-c', reserve, str(self.path)], session_user),
-                           check=True, timeout=5)
             device = self.vaapi_device(session_user, geometry) if prefer_vaapi else None
-            command = self.command(display, sink, source, session_user, self.path, geometry, vaapi_device=device)
-            self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                            stderr=subprocess.DEVNULL, umask=0o077)
-            return self.path
+            candidate = directory / self.filename(title)
+            command = self.command(display, sink, source, session_user, candidate, geometry, vaapi_device=device)
+            # Finish and remux the previous file before starting another encoder.
+            # Failed finalization propagates and leaves the original MKV intact.
+            self.stop()
+            reserve = (
+                'import os,sys,uuid; from pathlib import Path\n'
+                'path=Path(sys.argv[1]); flags=os.O_WRONLY|os.O_CREAT|os.O_EXCL\n'
+                'try: fd=os.open(path,flags,0o600)\n'
+                'except FileExistsError:\n'
+                ' path=path.with_name(f"{path.stem}_{uuid.uuid4().hex[:8]}{path.suffix}")\n'
+                ' fd=os.open(path,flags,0o600)\n'
+                'os.close(fd); print(path.name)'
+            )
+            result = subprocess.run(audio_session_command(['python3', '-c', reserve, str(candidate)], session_user),
+                                    check=True, capture_output=True, text=True, timeout=5)
+            name = result.stdout.strip()
+            if not name or Path(name).name != name or Path(name).suffix != '.mkv':
+                raise RuntimeError('Could not reserve a private recording filename')
+            path = directory / name
+            if path != candidate:
+                command = self.command(display, sink, source, session_user, path, geometry, vaapi_device=device)
+            process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, umask=0o077)
+            self.path, self.session_user, self.process = path, session_user, process
+            return path
 
     def stop(self):
         with self.lock:

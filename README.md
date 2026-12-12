@@ -47,7 +47,9 @@ meter is unavailable, not necessarily that the microphone is muted.
 the audio session user's `~/Videos/Mira/`. An optional title, e.g.
 `$video.record 1 Demo mit Mira`, names the file `YYYYMMDD_HHMMSS_Demo_mit_Mira.mkv`.
 Without a title the suffix stays `_recording.mkv`. `$video.record 0` stops and finalizes it, and
-`$video.record` reports status. It currently requires a running screensharing
+`$video.record` reports status. Starting again with `1` finalizes the previous
+recording before launching the new encoder. If finalization fails, the new
+recording is not started. It currently requires a running screensharing
 overlay. On a successful stop, a separate MP4 is remuxed without re-encoding;
 the original MKV remains private and is retained if conversion fails. By default
 `video_record_vaapi=1` tries a synthetic H.264 encode using the desktop/audio
