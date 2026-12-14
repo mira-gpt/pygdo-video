@@ -1,0 +1,18 @@
+[Unit]
+Description=GLStream local WebRTC relay
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/pygdo-mediamtx /etc/pygdo-rtc.yml
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

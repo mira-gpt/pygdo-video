@@ -64,6 +64,8 @@ tt_video_duck_overlay = "Show Mira's thinking process as a duck assistant speech
 
 video_error = "Video connector error: %s"
 video_gdo_stream_key = "Direct stream key"
+video_webrtc = "Experimental WebRTC playback"
+tt_video_webrtc = "Requires a trusted local relay and FFmpeg with Opus. Applies on next stream start."
 video_live_buffer = "Live stream playback buffer"
 tt_video_live_buffer = "Target delay behind live in the hls.js browser player (1–5 seconds, e.g. 1s 500ms). Lower values can cause stalls."
 live_stream_needs_auth = "Require login to watch the live stream"

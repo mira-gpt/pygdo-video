@@ -86,6 +86,27 @@ reload the viewer page to use a new value. Native HLS and VLC use their own buff
 only one or two viewers, not a scalable streaming service. Start and stop are
 owner-only; opening a viewer never starts capture. The capture includes private
 windows and audio: obtain participant consent and check the screen first.
+
+Experimental WebRTC is off by default (`video_webrtc`). To test with **synthetic
+media only**, run MediaMTX 1.22.1 with `gdo/video/webrtc-local.yml`, then
+`python3 -m gdo.video.test.rtc_trial` from the PyGDO root. Requires FFmpeg
+with libx264 and libopus, Playwright and Chromium (set `RTC_CHROMIUM` for a
+system binary). This bypasses HTTP routing to test the SDP exchange, browser
+and encoder. It measures local video delay, not internet or audio latency.
+
+The sample relay is **loopback only**. Use only on a trusted host: local users
+can access the relay outside PyGDO. Never expose RTSP (18554) or WHEP (18889).
+For remote viewing, provision a reachable ICE media address and UDP port
+separately. Before enabling, verify relay isolation and test normal viewer
+authorization over HTTPS. The player starts on HLS; Try WebRTC requests an
+authorized session for the active run. Existing sessions end when capture
+stops, not when a viewer's permission changes. Restart capture after changing
+the option. FFmpeg shares H.264 and adds Opus for WebRTC; HLS keeps AAC.
+With no suitable microphone, only system audio is used. The deployment
+example in `deploy/` uses MediaMTX as a dedicated service, with signaling on
+loopback and ICE media on UDP 18189. It advertises interface addresses; a
+private LAN address alone will not support viewers across NAT.
+
 `live_stream_needs_auth` optionally requires an authenticated web session.
 `live_stream_watch_permission` optionally restricts the player, playlist,
 segments and viewer-presence endpoint to users with the selected Dog permission.

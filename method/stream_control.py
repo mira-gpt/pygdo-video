@@ -37,7 +37,7 @@ async def _start_gl_stream(module):
     geometry = await asyncio.to_thread(module.monitor_geometry)
     await asyncio.to_thread(module.direct_stream.start, module.get_config_val('video_desktop_url'),
                             mic_user or output_user, geometry,
-                            module.get_config_value('video_quackback_duration'))
+                            module.get_config_value('video_quackback_duration'), module.get_config_value('video_webrtc'))
     await asyncio.sleep(1)
     if not module.direct_stream.active():
         await asyncio.to_thread(module.direct_stream.stop)

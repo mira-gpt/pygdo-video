@@ -21,6 +21,32 @@ from gdo.video.module_video import module_video
 
 
 class DirectStreamTest(unittest.TestCase):
+    def test_rtc_checks_access_before_contacting_relay(self):
+        from gdo.video.method.stream_rtc import stream_rtc
+        with patch('gdo.video.method.stream_rtc.require_stream_access', return_value=False), \
+                patch('gdo.video.method.stream_rtc.negotiate') as relay:
+            stream_rtc().gdo_execute()
+            relay.assert_not_called()
+
+    def test_rtc_only_for_active_run_when_enabled(self):
+        from gdo.video.method.stream_rtc import stream_rtc
+        method = stream_rtc().input('offer', 'v=0')
+        with patch('gdo.video.method.stream_rtc.require_stream_access', return_value=True), \
+                patch.object(Application, 'get_request_method', return_value='POST'), \
+                patch.object(Application, 'get_client_header', return_value='1'), \
+                patch.object(module_video, 'instance') as mod, \
+                patch('gdo.video.method.stream_rtc.active_asset') as asset, \
+                patch('gdo.video.method.stream_rtc.negotiate') as relay:
+            mod.return_value.get_config_value.return_value = False
+            self.assertEqual('404 Not Found', method.gdo_execute().status)
+            mod.return_value.get_config_value.return_value = True
+            asset.return_value = None
+            self.assertEqual('404 Not Found', method.gdo_execute().status)
+            relay.assert_not_called()
+            asset.return_value = Path('run-demo/index.m3u8')
+            method.gdo_execute()
+            relay.assert_called_once_with('run-demo', 'v=0')
+
     def setUp(self):
         Application.mode(Mode.render_cli)
 
@@ -174,6 +200,14 @@ class DirectStreamTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             DirectStream.command(':0', 'speaker', 'mic', Path('/tmp/example'), '//other-host/')
 
+    @patch('gdo.video.DirectStream.amd_render_device', return_value='/dev/dri/renderD129')
+    def test_rtc_without_microphone_uses_one_monitor(self, _device):
+        args = DirectStream.command(':0', 'speaker', None, Path('/tmp/run-demo'), webrtc=True)
+        self.assertEqual(1, args.count('pulse'))
+        self.assertEqual(1, args.count('speaker.monitor'))
+        self.assertIn('[1:a]anull,asplit=2[a][rtc]', args)
+        self.assertIn('select=0,2:f=rtsp', args[-1])
+
     @patch('gdo.video.DirectStream.Path.glob', return_value=[])
     def test_command_requires_an_amd_render_device(self, _nodes):
         with self.assertRaisesRegex(RuntimeError, 'requires an AMD VAAPI render device'):
@@ -208,7 +242,7 @@ class DirectStreamTest(unittest.TestCase):
         method._env_user = MagicMock()
         config = MagicMock()
         config.www_path.return_value = '/hls.js'
-        config.get_config_value.side_effect = {'video_live_buffer': 1.5, 'video_show_ws_chat': False}.__getitem__
+        config.get_config_value.side_effect = {'video_webrtc': False, 'video_live_buffer': 1.5, 'video_show_ws_chat': False}.__getitem__
         form = MagicMock()
         form.render_html.return_value = '<form>Enable stream, Disable stream</form>'
         with (patch('gdo.video.method.stream.module_video.instance', return_value=config),
@@ -308,7 +342,7 @@ class DirectStreamTest(unittest.TestCase):
 
         module = MagicMock()
         module.www_path.return_value = '/hls.js'
-        module.get_config_value.side_effect = {'video_live_buffer': 2.25, 'video_show_ws_chat': False}.__getitem__
+        module.get_config_value.side_effect = {'video_webrtc': False, 'video_live_buffer': 2.25, 'video_show_ws_chat': False}.__getitem__
         with patch('gdo.video.method.stream.module_video.instance', return_value=module), \
              patch('gdo.video.method.stream.href', side_effect=lambda _module, method, *_args: '/' + method):
             html = stream().render_page().render_html()
@@ -546,8 +580,8 @@ class DirectStreamSyntheticTest(unittest.TestCase):
             manager = DirectStream(root)
             production_command = DirectStream.command
 
-            def command(display, sink, source, directory, web_root, geometry):
-                args = production_command(display, sink, source, directory, web_root, geometry)
+            def command(display, sink, source, directory, web_root, geometry, webrtc=False):
+                args = production_command(display, sink, source, directory, web_root, geometry, webrtc)
                 return [*args[:args.index('x11grab') - 1],
                         '-re', '-f', 'lavfi', '-i', 'testsrc=size=1920x1080:rate=10,format=bgr0',
                         '-re', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=8000',

@@ -23,7 +23,7 @@ def _ffmpeg_escape(value, separators):
     return ''.join(('\\' if char in "\\'" + separators else '') + char for char in str(value))
 
 
-def hls_outputs(directory, web_root):
+def hls_outputs(directory, web_root, webrtc=False):
     def output(playlist, segment_prefix, audio_only=False):
         options = {
             'f': 'hls',
@@ -34,12 +34,28 @@ def hls_outputs(directory, web_root):
             'hls_segment_filename': Path(directory) / (segment_prefix + '%08d.ts'),
         }
         if audio_only:
-            options.update(select='a', onfail='ignore')
+            options.update(select='1' if webrtc else 'a', onfail='ignore')
+        elif webrtc:
+            options['select'] = '0,1'
         # FFmpeg parses the tee destination and its muxer options separately.
         muxer = ':'.join(f'{key}={_ffmpeg_escape(value, ":]")}' for key, value in options.items())
         return _ffmpeg_escape(f'[{muxer}]{Path(directory) / playlist}', '|')
 
-    return '|'.join((output('index.m3u8', 'segment_'), output(AUDIO_PLAYLIST, 'audio_', True)))
+    outputs = [output('index.m3u8', 'segment_'), output(AUDIO_PLAYLIST, 'audio_', True)]
+    if webrtc:
+        run = Path(directory).name
+        if not RUN_NAME.fullmatch(run):
+            raise ValueError('Invalid relay path')
+        outputs.append('[select=0,2:f=rtsp:rtsp_transport=tcp:onfail=ignore:use_fifo=1:'
+                       'fifo_options=drop_pkts_on_overflow=1]rtsp://127.0.0.1:18554/' + run)
+    return '|'.join(outputs)
+
+
+def stream_output_args(directory, web_root, webrtc=False):
+    args = ['-c:a:0', 'aac', '-b:a:0', '96k'] if webrtc else ['-c:a', 'aac', '-b:a', '96k']
+    if webrtc:
+        args += ['-c:a:1', 'libopus', '-ar:a:1', '48000', '-ac:a:1', '2', '-b:a:1', '96k']
+    return [*args, '-f', 'tee', hls_outputs(directory, web_root, webrtc)]
 
 
 def amd_render_device():
@@ -100,29 +116,36 @@ class DirectStream:
             return self.process is not None and self.process.poll() is None
 
     @staticmethod
-    def command(display, sink, source, directory, web_root='/', geometry=None):
+    def command(display, sink, source, directory, web_root='/', geometry=None, webrtc=False):
         from gdo.video.Monitor import capture_input
         if not re.fullmatch(r':[0-9]+(?:\.[0-9]+)?', display or ''):
             raise ValueError('Configure a local X11 display first')
         if not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)*', web_root or ''):
             raise ValueError('Invalid web root for direct stream')
         gop = str(CAPTURE_FPS * SEGMENT_SECONDS)
+        mix = ('[1:a][2:a]amix=inputs=2:duration=longest:normalize=0:weights=0.5 0.5'
+               if source else '[1:a]anull')
         return ['ffmpeg', '-hide_banner', '-loglevel', 'error',
                 '-filter_threads', '2', '-vaapi_device', amd_render_device(),
                 '-f', 'x11grab', '-framerate', str(CAPTURE_FPS), *capture_input(display, geometry),
-                '-f', 'pulse', '-i', sink + '.monitor', '-f', 'pulse', '-i', source,
-                '-filter_complex', '[1:a][2:a]amix=inputs=2:duration=longest:normalize=0:weights=0.5 0.5[a]',
-                '-map', '0:v:0', '-map', '[a]', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2,format=nv12,hwupload',
+                '-f', 'pulse', '-i', sink + '.monitor', *(['-f', 'pulse', '-i', source] if source else []),
+                '-filter_complex', mix + (',asplit=2[a][rtc]' if webrtc else '[a]'),
+                '-map', '0:v:0', '-map', '[a]', *(['-map', '[rtc]'] if webrtc else []),
+                '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2,format=nv12,hwupload',
                 '-c:v', 'h264_vaapi', '-g', gop, '-bf', '0', '-idr_interval', '0', '-b:v', '4M',
-                '-c:a', 'aac', '-b:a', '96k', '-f', 'tee', hls_outputs(directory, web_root)]
+                *stream_output_args(directory, web_root, webrtc)]
 
-    def start(self, display, session_user, geometry=None, replay_seconds=0):
+    def start(self, display, session_user, geometry=None, replay_seconds=0, webrtc=False):
         with self.lock:
             if self.active():
                 raise RuntimeError('Direct stream is already running')
             self.stop()
             sink = Recording.pulse_default('sink', session_user)
-            source = Recording.pulse_default('source', session_user)
+            try:
+                source = Recording.pulse_default('source', session_user)
+            except ValueError:
+                # Pulse may point at the output monitor when no microphone exists.
+                source = None
             self.root.mkdir(mode=0o770, parents=True, exist_ok=True)
             if self.root.is_symlink():
                 raise RuntimeError('Stream directory must not be a symlink')
@@ -130,7 +153,7 @@ class DirectStream:
             self.directory.chmod(0o770)
             wrapper = Path(__file__).with_name('recording_encoder.py')
             try:
-                command = self.command(display, sink, source, self.directory, self.web_root, geometry)
+                command = self.command(display, sink, source, self.directory, self.web_root, geometry, webrtc)
                 self.process = subprocess.Popen(audio_session_command(['python3', str(wrapper), '--role=live', *command], session_user),
                                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                                 stderr=subprocess.DEVNULL, umask=0o027)

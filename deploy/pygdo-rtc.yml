@@ -1,0 +1,17 @@
+# MediaMTX 1.22.1. Only ICE media is reachable outside the machine.
+logLevel: warn
+rtspAddress: 127.0.0.1:18554
+rtspTransports: [tcp]
+rtmp: false
+hls: false
+srt: false
+moq: false
+webrtcAddress: 127.0.0.1:18889
+webrtcAllowOrigins: []
+webrtcLocalUDPAddress: 0.0.0.0:18189
+webrtcIPsFromInterfaces: true
+pathDefaults:
+  maxReaders: 8
+  overridePublisher: false
+paths:
+  "~^run-[a-zA-Z0-9_-]+$": {}

@@ -53,6 +53,12 @@ class stream(MethodForm):
         viewer = json.dumps(secrets.token_hex(16))
         mod = module_video.instance()
         player_js = escape(mod.www_path('node_modules/hls.js/dist/hls.min.js'), quote=True)
+        rtc = ''
+        if mod.get_config_value('video_webrtc'):
+            rtc_js = escape(mod.www_path('js/live-rtc.js'), quote=True)
+            rtc_url = escape(href('video', 'stream_rtc'), quote=True)
+            rtc = (f'<button type="button" id="live-rtc" data-url="{rtc_url}" disabled>Try WebRTC</button>'
+                   f'<span id="rtc-status" role="status"></span><script src="{rtc_js}"></script>')
         live_buffer = mod.get_config_value('video_live_buffer')
         if not 1 <= live_buffer <= 5:
             live_buffer = 1.5
@@ -60,7 +66,7 @@ class stream(MethodForm):
             '<h1>Live stream</h1><video id="gdo-live-stream" controls autoplay playsinline '
             'style="display:block;width:100%;height:auto;max-height:max(1px,calc(100vh - 18rem));object-fit:contain"></video>'
             f'<p><a href="{playlist}">Open the HLS stream</a> in an HLS-capable player such as VLC.</p>'
-            f'<script src="{player_js}"></script>'
+            f'{rtc}<script src="{player_js}"></script>'
             '<script>(() => {'
             f'const video=document.querySelector("#gdo-live-stream"), url={presence}, viewer={viewer}, playlist={playlist_js};'
             'if(!video)return;'
@@ -74,11 +80,13 @@ class stream(MethodForm):
             'video.addEventListener("playing",updatePresence);video.addEventListener("pause",leave);'
             'video.addEventListener("ended",leave);window.addEventListener("pagehide",leave);'
             'setInterval(updatePresence,5000);'
-            'function start(){if(video.canPlayType("application/vnd.apple.mpegurl")){video.src=playlist;}'
+            'let hls;function start(){if(video.canPlayType("application/vnd.apple.mpegurl")){video.src=playlist;}'
             'else if(window.Hls&&Hls.isSupported()){'
-            f'const hls=new Hls({{liveSyncDuration:{live_buffer},liveMaxLatencyDuration:6,maxLiveSyncPlaybackRate:1.1}});'
+            f'hls=new Hls({{liveSyncDuration:{live_buffer},liveMaxLatencyDuration:6,maxLiveSyncPlaybackRate:1.1}});'
             'hls.loadSource(playlist);hls.attachMedia(video);}}'
-            'if(document.readyState==="complete")start();else window.addEventListener("load",start,{once:true});'
+            'function init(){start();window.setupLiveRTC?.(video,start,()=>{hls?.destroy();hls=null;'
+            'video.removeAttribute("src");video.load();});}'
+            'if(document.readyState==="complete")init();else window.addEventListener("load",init,{once:true});'
             '})();</script>' + self.render_chat())
         if getattr(self, '_env_user', None) and self._env_user.is_admin():
             settings = GDT_HTML().html(
