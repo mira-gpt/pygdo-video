@@ -41,7 +41,7 @@ def trial(directory):
             page = browser.new_page()
             page.route('http://localhost/', lambda r: r.fulfill(content_type='text/html', body=
                        '<video muted autoplay></video><button id="live-rtc" data-url="/offer"></button>'
-                       '<span id="rtc-status"></span>'))
+                       '<button id="live-hls">HLS</button><span id="rtc-status"></span>'))
             def offer(route):
                 result = negotiate(directory.name, parse_qs(route.request.post_data)['offer'][0])
                 route.fulfill(status=int(result.status[:3]), body=result.body, content_type=result.content_type)
@@ -60,7 +60,7 @@ def trial(directory):
             for name in ['index.m3u8', 'audio.m3u8']:
                 assert '#EXTINF' in (directory / name).read_text()
             start = time.monotonic()
-            page.click('button')
+            page.click('#live-rtc')
             page.wait_for_function("""async () => v.videoWidth > 0 &&
                 [...(await pc.getStats()).values()].some(r => r.type === 'inbound-rtp' &&
                 r.kind === 'audio' && r.totalAudioEnergy > 0)""", timeout=10000)
@@ -83,12 +83,12 @@ def trial(directory):
             page.wait_for_function('delays.length === 30', timeout=7000)
             delays = sorted(page.evaluate('delays'))
             print('Frame delay in ms (min, median, max):', delays[0], (delays[14]+delays[15])/2, delays[-1])
-            page.click('button')
+            page.click('#live-hls')
             assert page.evaluate('fallbacks === 1 && v.srcObject === null')
             page.route('http://localhost/offer', lambda r: r.fulfill(status=503))
-            page.click('button')
+            page.click('#live-rtc')
             page.wait_for_function("document.querySelector('#rtc-status').textContent.includes('unavailable')")
-            assert page.evaluate('fallbacks === 1 && v.srcObject === null')
+            assert page.evaluate('fallbacks === 2 && v.srcObject === null')
             browser.close()
     finally:
         encoder.terminate()

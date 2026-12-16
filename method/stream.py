@@ -2,6 +2,7 @@ from html import escape
 import json
 import secrets
 
+from gdo.base.Application import Application
 from gdo.base.IPC import IPC
 from gdo.base.Util import module_enabled
 from gdo.base.util.href import href
@@ -46,6 +47,26 @@ class stream(MethodForm):
             return GDT_HTML().text('Stream access denied. Check your account permissions and stream credentials.')
         return super().gdo_execute()
 
+    def render_sources(self, rtc_enabled):
+        # Synchronous providers supply public HTTPS destinations, never markup.
+        sources = dict.fromkeys(('WebRTC', 'Twitch', 'Discord', 'HLS', 'YouTube'))
+        Application.publish_event('video_stream_sources', sources)
+        controls = []
+        for label, url in sources.items():
+            if label == 'HLS':
+                controls.append('<button type="button" id="live-hls" aria-pressed="false">HLS</button>')
+            elif label == 'WebRTC' and rtc_enabled:
+                endpoint = escape(href('video', 'stream_rtc'), quote=True)
+                controls.append(f'<button type="button" id="live-rtc" data-url="{endpoint}" '
+                                'aria-pressed="false" disabled>WebRTC</button>')
+            elif label != 'WebRTC' and url and url.startswith('https://'):
+                controls.append(f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">'
+                                f'{escape(label)} ↗</a>')
+            else:
+                controls.append(f'<button type="button" disabled>{escape(label)}</button>')
+        return ('<div class="stream-sources" role="group" aria-label="GLStream">'
+                + ''.join(controls) + '</div><span id="rtc-status" role="status"></span>')
+
     def render_page(self):
         playlist = escape(href('video', 'stream_asset', '_asset=index.m3u8'), quote=True)
         playlist_js = json.dumps(href('video', 'stream_asset', '_asset=index.m3u8'))
@@ -53,17 +74,23 @@ class stream(MethodForm):
         viewer = json.dumps(secrets.token_hex(16))
         mod = module_video.instance()
         player_js = escape(mod.www_path('node_modules/hls.js/dist/hls.min.js'), quote=True)
+        rtc_enabled = mod.get_config_value('video_webrtc')
         rtc = ''
-        if mod.get_config_value('video_webrtc'):
+        if rtc_enabled:
             rtc_js = escape(mod.www_path('js/live-rtc.js'), quote=True)
-            rtc_url = escape(href('video', 'stream_rtc'), quote=True)
-            rtc = (f'<button type="button" id="live-rtc" data-url="{rtc_url}" disabled>Try WebRTC</button>'
-                   f'<span id="rtc-status" role="status"></span><script src="{rtc_js}"></script>')
+            rtc = f'<script src="{rtc_js}?v=3"></script>'
         live_buffer = mod.get_config_value('video_live_buffer')
         if not 1 <= live_buffer <= 5:
             live_buffer = 1.5
         player = GDT_HTML().html(
-            '<h1>Live stream</h1><video id="gdo-live-stream" controls autoplay playsinline '
+            '<h1>Live stream</h1>'
+            '<style>.stream-sources{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.6rem}'
+            '.stream-sources>*{font:inherit;padding:.45rem .8rem;border:1px solid currentColor;'
+            'border-radius:.4rem;background:transparent;color:inherit;text-decoration:none}'
+            '.stream-sources :disabled{opacity:.5}.stream-sources [aria-pressed=true]{background:#126047;color:white}'
+            '.stream-sources :is(a,button:enabled):hover{text-decoration:underline;cursor:pointer}</style>'
+            f'{self.render_sources(rtc_enabled)}'
+            '<video id="gdo-live-stream" controls preload="none" playsinline '
             'style="display:block;width:100%;height:auto;max-height:max(1px,calc(100vh - 18rem));object-fit:contain"></video>'
             f'<p><a href="{playlist}">Open the HLS stream</a> in an HLS-capable player such as VLC.</p>'
             f'{rtc}<script src="{player_js}"></script>'
@@ -80,13 +107,17 @@ class stream(MethodForm):
             'video.addEventListener("playing",updatePresence);video.addEventListener("pause",leave);'
             'video.addEventListener("ended",leave);window.addEventListener("pagehide",leave);'
             'setInterval(updatePresence,5000);'
-            'let hls;function start(){if(video.canPlayType("application/vnd.apple.mpegurl")){video.src=playlist;}'
+            'const hlsButton=document.getElementById("live-hls");'
+            'let hls;function start(){'
+            'if(hls||video.hasAttribute("src")){video.play().catch(()=>{});return;}'
+            'if(video.canPlayType("application/vnd.apple.mpegurl")){video.src=playlist;}'
             'else if(window.Hls&&Hls.isSupported()){'
             f'hls=new Hls({{liveSyncDuration:{live_buffer},liveMaxLatencyDuration:6,maxLiveSyncPlaybackRate:1.1}});'
-            'hls.loadSource(playlist);hls.attachMedia(video);}}'
-            'function init(){start();window.setupLiveRTC?.(video,start,()=>{hls?.destroy();hls=null;'
-            'video.removeAttribute("src");video.load();});}'
-            'if(document.readyState==="complete")init();else window.addEventListener("load",init,{once:true});'
+            'hls.loadSource(playlist);hls.attachMedia(video);}else{return;}'
+            'hlsButton.setAttribute("aria-pressed","true");video.play().catch(()=>{});}'
+            'hlsButton.onclick=start;'
+            'window.setupLiveRTC?.(video,start,()=>{hls?.destroy();hls=null;'
+            'hlsButton.setAttribute("aria-pressed","false");video.removeAttribute("src");video.load();});'
             '})();</script>' + self.render_chat())
         if getattr(self, '_env_user', None) and self._env_user.is_admin():
             settings = GDT_HTML().html(

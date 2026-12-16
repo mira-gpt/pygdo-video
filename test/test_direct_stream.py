@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, mock_open, patch
 
 from gdo.base.Application import Application
+from gdo.base.Events import Events
 from gdo.base.Render import Mode
 from gdo.core.GDT_Secret import GDT_Secret
 from gdo.core.GDT_Permission import GDT_Permission
@@ -21,6 +22,24 @@ from gdo.video.module_video import module_video
 
 
 class DirectStreamTest(unittest.TestCase):
+    def setUp(self):
+        Application.mode(Mode.render_cli)
+        self.enterContext(patch.object(Application, 'EVENTS', Events(), create=True))
+
+    def test_stream_source_event_per_render(self):
+        from gdo.video.method.stream import stream
+        Application.EVENTS.subscribe_once('video_stream_sources', lambda sources: sources.update(
+            Twitch='https://twitch.tv/demo', Discord='javascript:alert(1)', YouTube='https://youtube.com/@demo/live'))
+        with patch('gdo.video.method.stream.href', return_value='/offer'):
+            html = stream().render_sources(True)
+        positions = [html.index(label) for label in ('WebRTC', 'Twitch', 'Discord', 'HLS', 'YouTube')]
+        self.assertEqual(sorted(positions), positions)
+        self.assertIn('href="https://twitch.tv/demo"', html)
+        self.assertIn('disabled>Discord', html)
+        self.assertNotIn('javascript:', html)
+        self.assertIn('id="live-rtc"', html)
+        self.assertIn('disabled>Twitch', stream().render_sources(False))
+
     def test_rtc_checks_access_before_contacting_relay(self):
         from gdo.video.method.stream_rtc import stream_rtc
         with patch('gdo.video.method.stream_rtc.require_stream_access', return_value=False), \
@@ -46,9 +65,6 @@ class DirectStreamTest(unittest.TestCase):
             asset.return_value = Path('run-demo/index.m3u8')
             method.gdo_execute()
             relay.assert_called_once_with('run-demo', 'v=0')
-
-    def setUp(self):
-        Application.mode(Mode.render_cli)
 
     def test_sidebar_stream_status_requires_fresh_playlist(self):
         from gdo.video.method.stream_status import stream_status
@@ -329,6 +345,8 @@ class DirectStreamTest(unittest.TestCase):
             result = stream().gdo_execute().render_html()
         module.www_path.assert_called_once_with('node_modules/hls.js/dist/hls.min.js')
         self.assertIn('Hls.isSupported()', result)
+        self.assertNotIn(' autoplay', result)
+        self.assertIn('id="live-hls" aria-pressed="false"', result)
         self.assertIn('liveSyncDuration:1.5,liveMaxLatencyDuration:6', result)
         self.assertIn('width:100%;height:auto;max-height:max(1px,calc(100vh - 18rem));object-fit:contain', result)
         self.assertIn('"playing"', result)
@@ -350,10 +368,12 @@ class DirectStreamTest(unittest.TestCase):
         harness = '''
             const assert = require('node:assert/strict');
             const actions = [];
-            let tick;
+            let tick, loads = 0, plays = 0;
+            const button = {setAttribute(){}};
             const video = {paused: true, ended: false, readyState: 0,
+                hasAttribute(){return false;}, play(){plays++; return Promise.resolve();},
                 addEventListener(){}, canPlayType(){return false;}};
-            const document = {querySelector(selector){
+            const document = {getElementById(id){assert.equal(id, 'live-hls');return button;}, querySelector(selector){
                 assert.equal(selector, '#gdo-live-stream'); return video;
             }, readyState: 'complete'};
             const window = {addEventListener(){}};
@@ -364,7 +384,7 @@ class DirectStreamTest(unittest.TestCase):
                     assert.equal(liveMaxLatencyDuration, 6);
                     assert.equal(maxLiveSyncPlaybackRate, 1.1);
                 }
-                loadSource(playlist){assert.equal(playlist, '/stream_asset');}
+                loadSource(playlist){loads++;assert.equal(playlist, '/stream_asset');}
                 attachMedia(media){assert.equal(media, video);}
             };
             const setInterval = (callback, ms) => {assert.equal(ms, 5000); tick = callback;};
@@ -376,6 +396,9 @@ class DirectStreamTest(unittest.TestCase):
         '''
         checks = '''
             tick();
+            assert.deepEqual([loads, plays, actions.length], [0, 0, 0]);
+            button.onclick();
+            assert.deepEqual([loads, plays], [1, 1]);
             Object.assign(video, {paused: false, readyState: 4});
             tick(); tick();
             video.ended = true;

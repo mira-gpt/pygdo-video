@@ -19,6 +19,8 @@ SHOW_SETTINGS = {
               'audio_microphone_session_user', 'audio_microphone',
               'audio_microphone_language', 'audio_speech_volume', 'audio_announce_songs'),
     'mira': ('mira_livemode', 'mira_show_host', 'mira_current_song_enabled'),
+    'twitch': ('twitch_stream_url',),
+    'youtube': ('yt_stream_channel',),
 }
 
 
