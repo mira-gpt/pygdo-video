@@ -16,6 +16,12 @@ from gdo.video.module_video import module_video
 
 
 class stream(MethodForm):
+    STUDIO_ACTIONS = {
+        'start_recording': ('video.ipc_record', 'start'),
+        'stop_recording': ('video.ipc_record', 'stop'),
+        'go_live_twitch': ('twitch.stream', 'start'),
+    }
+
     def gdo_connectors(self):
         return 'web'
 
@@ -29,6 +35,26 @@ class stream(MethodForm):
                 GDT_Submit('enable_stream').text_raw('Enable stream').calling(self.enable_stream),
                 GDT_Submit('disable_stream').text_raw('Disable stream').calling(self.disable_stream),
             )
+            for name in self.STUDIO_ACTIONS:
+                if self.can_control_studio(name):
+                    form.actions().add_field(GDT_Submit(name).text('video_' + name).calling(
+                        lambda action=name: self.queue_studio(action)))
+
+    def can_control_studio(self, name):
+        user = getattr(self, '_env_user', None)
+        return (name in self.STUDIO_ACTIONS and user and user.is_authenticated()
+                and user.is_admin() and user.has_permission('owner')
+                and (name != 'go_live_twitch' or module_enabled('twitch')))
+
+    def queue_studio(self, name):
+        if not self.can_control_studio(name):
+            return self.err('err_permission', ('owner',))
+        event, action = self.STUDIO_ACTIONS[name]
+        if Application.db().is_in_transaction():
+            Application.defer_after_commit(IPC.send_to_dog, event, [action])
+        else:
+            IPC.send_to_dog(event, [action])
+        return GDT_HTML().text(self.t('video_studio_requested', (self.t('video_' + name, ()),)))
 
     def enable_stream(self):
         return self.queue_control(True)

@@ -234,9 +234,11 @@ class DirectStreamTest(unittest.TestCase):
         method = stream()
         method._env_user = MagicMock()
         method._env_user.is_admin.return_value = True
+        method._env_user.has_permission.return_value = False
         form = MagicMock()
         method.gdo_create_form(form)
         self.assertEqual(2, len(form.actions().add_fields.call_args.args))
+        form.actions().add_field.assert_not_called()
         with patch('gdo.video.method.stream.IPC.send_to_dog') as send:
             method.enable_stream()
             send.assert_called_once_with('video.stream_control', ['1'])
@@ -250,6 +252,50 @@ class DirectStreamTest(unittest.TestCase):
         with patch.object(method, 'err', return_value=None), patch('gdo.video.method.stream.IPC.send_to_dog') as send:
             method.enable_stream()
             send.assert_not_called()
+
+    def test_studio_buttons(self):
+        from gdo.form.GDT_Form import GDT_Form
+        from gdo.video.method.stream import stream
+        method = stream()
+        method.t = lambda key, args: key
+        user = method._env_user = MagicMock()
+        user.is_authenticated.return_value = user.is_admin.return_value = True
+        user.has_permission.side_effect = lambda role: role == 'owner'
+        with (patch('gdo.video.method.stream.module_enabled', return_value=True) as enabled,
+              patch.object(Application, 'db') as db,
+              patch.object(Application, 'defer_after_commit') as defer,
+              patch('gdo.video.method.stream.IPC.send_to_dog') as send,
+              patch.object(method, 'err')):
+            form = GDT_Form()
+            method.gdo_create_form(form)
+            buttons = {button.get_name(): button for button in form.actions().all_fields()}
+            self.assertEqual(set(buttons), {'enable_stream', 'disable_stream',
+                                            'start_recording', 'stop_recording', 'go_live_twitch'})
+            send.assert_not_called()
+            db.return_value.is_in_transaction.return_value = False
+            for name, event, action in [('start_recording', 'video.ipc_record', 'start'),
+                                        ('stop_recording', 'video.ipc_record', 'stop'),
+                                        ('go_live_twitch', 'twitch.stream', 'start')]:
+                buttons[name].call()
+                send.assert_called_once_with(event, [action])
+                send.reset_mock()
+            db.return_value.is_in_transaction.return_value = True
+            buttons['go_live_twitch'].call()
+            defer.assert_called_once_with(send, 'twitch.stream', ['start'])
+            defer.reset_mock()
+            enabled.return_value = False
+            form = GDT_Form()
+            method.gdo_create_form(form)
+            self.assertNotIn('go_live_twitch', [b.get_name() for b in form.actions().all_fields()])
+            buttons['go_live_twitch'].call()
+            user.has_permission.side_effect = None
+            user.has_permission.return_value = False
+            buttons['start_recording'].call()
+            user.has_permission.return_value = True
+            user.is_authenticated.return_value = False
+            buttons['stop_recording'].call()
+            send.assert_not_called()
+            defer.assert_not_called()
 
     def test_stream_control_form_and_dj_link_are_collapsed_for_admins_only(self):
         from gdo.video.method.stream import stream
