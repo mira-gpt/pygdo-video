@@ -11,6 +11,8 @@ class MicTicker:
     _current_text = ''
     _started = 0.0
     _last_song = None
+    _recent_songs = {}
+    SONG_COOLDOWN = 600
     MAX_PENDING = 64
     _target = None
     _generation = 0
@@ -19,6 +21,10 @@ class MicTicker:
     MAX_BATCH = 16
     TRANSLATION_CACHE_SIZE = 256
 
+    @staticmethod
+    def _song_key(song):
+        return tuple((field or '').strip().casefold() for field in song[:2])
+
     @classmethod
     def enqueue(cls, text, repeats=1, *, song=None):
         if not isinstance(text, str) or not text.strip() or len(text) > 300 or any(c in text for c in '\r\n\x00'):
@@ -26,6 +32,16 @@ class MicTicker:
         if not isinstance(repeats, int) or isinstance(repeats, bool) or not 1 <= repeats <= 2:
             raise ValueError('Invalid ticker repeat count')
         with cls._lock:
+            if song is not None:
+                key = cls._song_key(song)
+                now = time.monotonic()
+                cls._recent_songs = {k: expiry for k, expiry in cls._recent_songs.items() if expiry > now}
+                if key in cls._recent_songs:
+                    return
+                if cls._current and cls._current[1] and cls._song_key(cls._current[1]) == key:
+                    return
+                if any(track and cls._song_key(track) == key for _, track in cls._queue):
+                    return
             if len(cls._queue) + repeats > cls.MAX_PENDING:
                 raise ValueError('Ticker queue is full')
             cls._queue.extend([(text, song)] * repeats)
@@ -118,6 +134,8 @@ class MicTicker:
             if cls._current is None or started != cls._started:
                 return False
             cls._remember_song()
+            if cls._current[1] is not None:
+                cls._recent_songs[cls._song_key(cls._current[1])] = time.monotonic() + cls.SONG_COOLDOWN
             cls._current = None
             return True
 

@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, mock_open, patch
+from unittest.mock import AsyncMock, MagicMock, call, mock_open, patch
 
 from gdo.base.Application import Application
 from gdo.base.Events import Events
@@ -239,7 +239,8 @@ class DirectStreamTest(unittest.TestCase):
         method.gdo_create_form(form)
         self.assertEqual(2, len(form.actions().add_fields.call_args.args))
         form.actions().add_field.assert_not_called()
-        with patch('gdo.video.method.stream.IPC.send_to_dog') as send:
+        with patch('gdo.video.method.stream.IPC.send_to_dog') as send, patch.object(Application, 'db') as db:
+            db.return_value.is_in_transaction.return_value = False
             method.enable_stream()
             send.assert_called_once_with('video.stream_control', ['1'])
             send.reset_mock()
@@ -252,6 +253,36 @@ class DirectStreamTest(unittest.TestCase):
         with patch.object(method, 'err', return_value=None), patch('gdo.video.method.stream.IPC.send_to_dog') as send:
             method.enable_stream()
             send.assert_not_called()
+
+    def test_disable_stream_stops_twitch_for_owner_only_after_commit(self):
+        from gdo.video.method.stream import stream
+        method = stream()
+        user = method._env_user = MagicMock()
+        user.is_admin.return_value = user.is_authenticated.return_value = True
+        user.has_permission.side_effect = lambda role: role == 'owner'
+        with (patch('gdo.video.method.stream.module_enabled', return_value=True) as enabled,
+              patch.object(Application, 'db') as db,
+              patch.object(Application, 'defer_after_commit') as defer,
+              patch('gdo.video.method.stream.IPC.send_to_dog') as send):
+            db.return_value.is_in_transaction.return_value = True
+            method.disable_stream()
+            send.assert_not_called()
+            self.assertEqual(defer.call_args_list, [
+                call(send, 'twitch.stream', ['stop']),
+                call(send, 'video.stream_control', ['0']),
+            ])
+            db.return_value.is_in_transaction.return_value = False
+            method.disable_stream()
+            self.assertEqual(send.call_args_list, [
+                call('twitch.stream', ['stop']), call('video.stream_control', ['0']),
+            ])
+            send.reset_mock()
+            method.enable_stream()
+            send.assert_called_once_with('video.stream_control', ['1'])
+            send.reset_mock()
+            enabled.return_value = False
+            method.disable_stream()
+            send.assert_called_once_with('video.stream_control', ['0'])
 
     def test_studio_buttons(self):
         from gdo.form.GDT_Form import GDT_Form

@@ -16,6 +16,7 @@ class MicTickerTest(unittest.TestCase):
         self.assertEqual(MicTicker.MAX_PENDING - 1, len(MicTicker._queue))
 
     def setUp(self):
+        self.enterContext(patch.object(MicTicker, '_recent_songs', {}))
         MicTicker.set_translation_target(None)
         MicTicker._queue = deque()
         MicTicker._current = None
@@ -28,6 +29,22 @@ class MicTickerTest(unittest.TestCase):
         MicTicker._current = None
         MicTicker._started = 0
         MicTicker._last_song = None
+
+    def test_resume_skips_pending_and_recent_songs_without_extending_cooldown(self):
+        song = ('Artist', 'Title', None)
+        resume = ('artist', 'Title ', 'different-url')
+        with patch('gdo.video.MicTicker.time.monotonic', return_value=10) as clock:
+            MicTicker.enqueue('first', song=song)
+            MicTicker.enqueue('queued', song=resume)
+            MicTicker.snapshot(10)
+            MicTicker.enqueue('visible', song=resume)
+            MicTicker.finish(10)
+            clock.return_value = 609
+            MicTicker.enqueue('other', song=('Other', 'Title', None))
+            MicTicker.enqueue('resume', song=resume)
+            clock.return_value = 610
+            MicTicker.enqueue('again', song=song)
+            self.assertEqual(['other', 'again'], [text for text, _ in MicTicker._queue])
 
     def test_last_music_changes_only_when_matching_item_is_rendered(self):
         first = ('Artist A', 'First', 'https://example.org/first')

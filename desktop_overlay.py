@@ -696,11 +696,19 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
                              'transition': transition if reset else previous['transition'],
                              'start': time.monotonic() if reset else previous['start']})
 
+    def report_visibility(*_):
+        print(json.dumps({'event': 'visibility', 'image': window.get_mapped(),
+                          'effects': effect.get_mapped()}), flush=True)
+
+    for surface in (window, effect):
+        surface.connect_after('map', report_visibility)
+        surface.connect_after('unmap', report_visibility)
     window.connect('draw', draw)
     effect.connect('draw', draw_effect)
     window.realize()
     window.move(monitor_x + max(0, monitor_width - 250), monitor_y + 10)
     window.get_window().input_shape_combine_region(cairo.Region(), 0, 0)
+    report_visibility()
     GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, command)
     Gtk.main()
 

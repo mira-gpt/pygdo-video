@@ -3,6 +3,7 @@ import re
 import subprocess
 import time
 import unittest
+from unittest.mock import patch
 
 from gdo.video.DesktopOverlay import DesktopOverlay
 from gdo.video.ImageLayer import ImageLayer
@@ -27,14 +28,25 @@ class DesktopOverlayTest(unittest.TestCase):
             time.sleep(0.05)
         return False
 
+    def assert_visibility(self, overlay, image, effects):
+        expected = f'static image={image}; live effects={effects}'
+        deadline = time.monotonic() + 2
+        while expected not in overlay.status() and time.monotonic() < deadline:
+            time.sleep(.02)
+        self.assertIn(expected, overlay.status())
+
     def test_image_overlay_shows_hides_and_stops(self):
         overlay = DesktopOverlay(window_suffix=self.suffix)
         image = os.path.join(os.path.dirname(__file__), '..', 'img', 'itmb-logo.png')
-        overlay.start(os.path.abspath(image))
+        # The periodic live indicator otherwise keeps the effects window mapped.
+        with patch.object(overlay, '_pump_indicator'):
+            overlay.start(os.path.abspath(image))
         try:
             self.assertTrue(self.wait_for('IsUnMapped'), overlay.status())
+            self.assert_visibility(overlay, 'off', 'off')
             overlay.set_layer('overlay', True)
             self.assertTrue(self.wait_for('IsViewable'), overlay.status())
+            self.assert_visibility(overlay, 'on', 'off')
             overlay.vintage(True)
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
@@ -44,6 +56,10 @@ class DesktopOverlayTest(unittest.TestCase):
                     break
                 time.sleep(.05)
             self.assertIn('IsViewable', vintage_window.stdout)
+            self.assert_visibility(overlay, 'on', 'on')
+            overlay.set_layer('overlay', False)
+            self.assertTrue(self.wait_for('IsUnMapped'))
+            self.assert_visibility(overlay, 'off', 'on')
             overlay.vintage(False)
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
@@ -53,6 +69,7 @@ class DesktopOverlayTest(unittest.TestCase):
                     break
                 time.sleep(.05)
             self.assertIn('IsUnMapped', vintage_window.stdout)
+            self.assert_visibility(overlay, 'off', 'off')
             overlay.set_layer('overlay', False)
             self.assertTrue(self.wait_for('IsUnMapped'))
             overlay.set_layer('overlay', True)

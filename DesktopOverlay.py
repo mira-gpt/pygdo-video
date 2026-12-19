@@ -20,7 +20,7 @@ class DesktopOverlay:
     def __init__(self, screensharing=False, window_suffix='', geometry=None):
         self.lock = threading.RLock()
         self.process = None
-        self.enabled = False
+        self._visibility = None
         self.screensharing = screensharing
         self.window_suffix = window_suffix
         self.geometry = geometry
@@ -120,11 +120,11 @@ class DesktopOverlay:
                                              'screensharing' if self.screensharing else 'overlay',
                                              self.window_suffix, *([str(x) for x in self.geometry] if self.geometry else [])],
                                       'dog-overlay', 'desktop-screen-overlay')
+            self._visibility = None
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE,
                                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             threading.Thread(target=self._read_overlay_events, args=(self.process,), daemon=True,
                              name='video-desktop-events').start()
-            self.enabled = False
             self._indicator_stop.clear()
             threading.Thread(target=self._pump_indicator, daemon=True, name='video-live-indicator').start()
 
@@ -133,7 +133,13 @@ class DesktopOverlay:
         for line in process.stdout:
             try:
                 event = json.loads(line)
-                if isinstance(event, dict) and event.get('event') in ('ticker_shown', 'ticker_finished'):
+                if isinstance(event, dict) and event.get('event') == 'visibility':
+                    image, effects = event.get('image'), event.get('effects')
+                    if isinstance(image, bool) and isinstance(effects, bool):
+                        with self.lock:
+                            if self.process is process:
+                                self._visibility = image, effects
+                elif isinstance(event, dict) and event.get('event') in ('ticker_shown', 'ticker_finished'):
                     started = event.get('started')
                     if isinstance(started, (float, int)) and not isinstance(started, bool):
                         if event['event'] == 'ticker_shown':
@@ -165,7 +171,6 @@ class DesktopOverlay:
                 self.process.stdin.flush()
             except (BrokenPipeError, OSError) as exc:
                 raise RuntimeError('Desktop overlay stopped') from exc
-            self.enabled = enabled
 
     def stop(self):
         self._indicator_stop.set()
@@ -511,7 +516,6 @@ class DesktopOverlay:
             if key in ('all', 'overlay', 'presentation'):
                 self.process.stdin.write(b'hide\n')
                 self.process.stdin.flush()
-                self.enabled = False
             if key != 'overlay':
                 self._send_payload({'effect': 'close', 'key': key})
         if media and hasattr(media, 'close'):
@@ -563,7 +567,10 @@ class DesktopOverlay:
 
     def status(self):
         if self.is_running():
-            result = f'running; desktop overlay={"on" if self.enabled else "off"}'
+            visibility = self._visibility
+            image, effects = ('pending', 'pending') if visibility is None else (
+                'on' if visible else 'off' for visible in visibility)
+            result = f'running; static image={image}; live effects={effects}'
             if self.virtual_output:
                 result += '; virtual camera ' + self.virtual_output.status()
             return result

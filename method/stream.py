@@ -49,12 +49,15 @@ class stream(MethodForm):
     def queue_studio(self, name):
         if not self.can_control_studio(name):
             return self.err('err_permission', ('owner',))
-        event, action = self.STUDIO_ACTIONS[name]
+        self.queue_event(*self.STUDIO_ACTIONS[name])
+        return GDT_HTML().text(self.t('video_studio_requested', (self.t('video_' + name, ()),)))
+
+    @staticmethod
+    def queue_event(event, action):
         if Application.db().is_in_transaction():
             Application.defer_after_commit(IPC.send_to_dog, event, [action])
         else:
             IPC.send_to_dog(event, [action])
-        return GDT_HTML().text(self.t('video_studio_requested', (self.t('video_' + name, ()),)))
 
     def enable_stream(self):
         return self.queue_control(True)
@@ -65,7 +68,13 @@ class stream(MethodForm):
     def queue_control(self, enabled):
         if not getattr(self, '_env_user', None) or not self._env_user.is_admin():
             return self.err('err_permission', ('admin',))
-        IPC.send_to_dog('video.stream_control', ['1' if enabled else '0'])
+        if not enabled and self.can_control_studio('go_live_twitch'):
+            try:
+                self.queue_event('twitch.stream', 'stop')
+            finally:
+                self.queue_event('video.stream_control', '0')
+            return GDT_HTML().text('Stream and Twitch shutdown requested; check both statuses.')
+        self.queue_event('video.stream_control', '1' if enabled else '0')
         return GDT_HTML().text('Stream change requested; check stream status for the result.')
 
     def gdo_execute(self):
@@ -77,6 +86,8 @@ class stream(MethodForm):
         # Synchronous providers supply public HTTPS destinations, never markup.
         sources = dict.fromkeys(('WebRTC', 'Twitch', 'Discord', 'HLS', 'YouTube'))
         Application.publish_event('video_stream_sources', sources)
+        statuses = {}
+        Application.publish_event('video_stream_status', statuses)
         controls = []
         for label, url in sources.items():
             if label == 'HLS':
@@ -90,6 +101,8 @@ class stream(MethodForm):
                                 f'{escape(label)} ↗</a>')
             else:
                 controls.append(f'<button type="button" disabled>{escape(label)}</button>')
+        if 'Twitch' in statuses:
+            controls.append(f'<span>Twitch: <span data-twitch-live>{escape(statuses["Twitch"])}</span></span>')
         return ('<div class="stream-sources" role="group" aria-label="GLStream">'
                 + ''.join(controls) + '</div><span id="rtc-status" role="status"></span>')
 
