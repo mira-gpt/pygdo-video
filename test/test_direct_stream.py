@@ -343,11 +343,12 @@ class DirectStreamTest(unittest.TestCase):
               patch('gdo.video.method.stream.href', side_effect=lambda _module, name, *_args: '/' + name)):
             method._env_user.is_admin.return_value = True
             admin = method.render_page().render_html()
-            self.assertIn('<details><summary>video_stream_settings</summary><form>', admin)
+            self.assertIn('<details><summary>video_stream_settings</summary><div id="studio-controls"><form>', admin)
             self.assertIn('DJ settings</a></p></details>', admin)
             method._env_user.is_admin.return_value = False
             viewer = method.render_page().render_html()
             self.assertNotIn('video_stream_settings', viewer)
+            self.assertNotIn('studio-controls', viewer)
             self.assertNotIn('DJ settings', viewer)
 
     def test_assets_require_active_exact_run_and_safe_name(self):

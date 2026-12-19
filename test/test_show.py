@@ -17,7 +17,7 @@ class ShowTest(GDOTestCase):
         host = MagicMock()
         host.get_id.return_value = '42'
         host.get_name.return_value = 'Giz'
-        method.param_val = MagicMock(side_effect={'speech': 'ar', 'ticker': 'en', 'title': 'Contest'}.get)
+        method.param_val = MagicMock(side_effect={'speech': 'ar', 'ticker': 'en', 'title': 'Contest', 'live_mode': 'show'}.get)
         method.param_value = MagicMock(side_effect={'host': host, 'channel': False}.get)
         method.reply = MagicMock(return_value='ok')
         audio, mira, channel = MagicMock(), MagicMock(), MagicMock()
@@ -30,7 +30,7 @@ class ShowTest(GDOTestCase):
              patch('gdo.video.method.show.GDO_Channel.with_setting', return_value=[channel]), \
              patch('gdo.video.method.show.Application.db', return_value=db), \
              patch('gdo.video.method.show.IPC.send_to_dog') as send:
-            self.assertEqual('ok', await method.gdo_execute())
+            self.assertEqual('ok', await method.form_submitted())
         audio.save_config_val.assert_awaited_once_with('audio_microphone_language', 'ar')
         channel.save_val.assert_called_once_with('chan_language', 'ar')
         self.assertEqual([('mira_ticker_baselang', 'en'), ('mira_show_host', '42'),
@@ -38,19 +38,48 @@ class ShowTest(GDOTestCase):
                          [call.args for call in mira.save_config_val.await_args_list])
         send.assert_called_once_with('video.ipc_liveshow', ['show', '1'])
 
+    async def test_web_save_and_explicit_start(self):
+        method = show()
+        self.assertEqual('live.show', method.gdo_trigger())
+        self.assertEqual('owner', method.gdo_user_permission())
+        values = {'speech': 'de', 'ticker': 'en', 'title': 'Demo', 'live_mode': 'show'}
+        method.param_val = MagicMock(side_effect=values.get)
+        method.param_value = MagicMock(return_value=MagicMock())
+        method.reply = MagicMock()
+        method.err = MagicMock()
+        with (patch.object(Application, 'IS_HTTP', True),
+              patch('gdo.video.method.show.module_audio.instance') as audio,
+              patch('gdo.video.method.show.module_mira.instance') as mira,
+              patch('gdo.video.method.show.GDO_Channel.with_setting', return_value=[]),
+              patch.object(Application, 'db') as db,
+              patch('gdo.video.method.show.IPC.send_to_dog') as send):
+            db.return_value.is_in_transaction.return_value = False
+            audio.return_value.save_config_val = AsyncMock()
+            mira.return_value.save_config_val = AsyncMock()
+            mira.return_value.cfg_mira_livemode.return_value = 'show'
+            await method.form_submitted()
+            send.assert_not_called()
+            await method.start_show()
+            send.assert_called_once_with('video.ipc_liveshow', ['show', '1'])
+            values['live_mode'] = 'work'
+            await method.start_show()
+            method.err.assert_called_once_with('live_show_select_show')
+            await method.form_submitted()
+            send.assert_called_with('video.ipc_liveshow', ['work', '0'])
+
     async def test_channel_option_requires_a_channel(self):
         method = show()
         method.param_val = MagicMock(return_value='ar')
         method.param_value = MagicMock(side_effect={'host': MagicMock(), 'channel': True}.get)
         method.err = MagicMock(return_value='missing channel')
-        self.assertEqual('missing channel', await method.gdo_execute())
+        self.assertEqual('missing channel', await method.form_submitted())
 
     async def test_channel_option_marks_current_channel(self):
         method = show()
         current = MagicMock()
         method._env_channel = current
         host = MagicMock()
-        method.param_val = MagicMock(side_effect={'speech': 'ar', 'ticker': 'en', 'title': None}.get)
+        method.param_val = MagicMock(side_effect={'speech': 'ar', 'ticker': 'en', 'title': None, 'live_mode': 'show'}.get)
         method.param_value = MagicMock(side_effect={'host': host, 'channel': True}.get)
         method.reply = MagicMock()
         audio, mira, toggle, db = MagicMock(), MagicMock(), MagicMock(), MagicMock()
@@ -64,7 +93,7 @@ class ShowTest(GDOTestCase):
              patch('gdo.video.method.show.GDO_Channel.with_setting', return_value=[current]), \
              patch('gdo.video.method.show.Application.db', return_value=db), \
              patch('gdo.video.method.show.Application.defer_after_commit') as defer:
-            await method.gdo_execute()
+            await method.form_submitted()
         toggle.env_channel.assert_called_once_with(current)
         toggle.save_config_channel.assert_called_once_with('live_channel', '1')
         current.save_val.assert_called_once_with('chan_language', 'ar')

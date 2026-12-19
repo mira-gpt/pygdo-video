@@ -308,6 +308,14 @@ re-encoding. `video_quackback_duration` defaults to 30s, can be set up to
 120s, and accepts 0 to disable the RAM buffer; changes take effect on the next
 GLStream start. The buffer is limited to 96 MiB and clears when the stream stops.
 
+On XFCE/X11 press the calculator key once to save a clip. Holding it does
+not repeat the export. Set `video_quackback_key` to `XF86Calculator`,
+`F9`, `Ctrl+Alt+q` or empty (disabled). After a change rerun the Video
+module install in the desktop session and restart Dog between shows.
+Existing unrelated bindings are left untouched. UI registers each enabled
+module's `gdo_hotkeys()` action names with the local owner socket; modules
+subscribe to `key_down` and optionally `key_up`.
+
 `$live movie` (owner only) marks events `--live=movie`. It
 transcribes the **default desktop output mix** (including other
 audible apps) through the shared local Qwen socket, using the configured speech
@@ -316,8 +324,13 @@ The film picture stays unfiltered; no running video compositor is needed. No mic
 recording, broadcast or new model is started. Switch to `$live off` to stop.
 After a Dog restart, issue `$live movie` again to start capture.
 
-`$live.show <speech-iso> <ticker-iso> <host> [title] [--channel=1]` configures
-show mode. The optional channel flag marks the current channel as live; all
+Owners can open **DJ → Live show settings** (`video.show`). Save applies
+settings without starting the show stream. Select Show and use the explicit
+start button to request screen, desktop audio and microphone streaming.
+The same method handles
+`$live.show <speech-iso> <ticker-iso> <host> [title] [--channel=1] [--live_mode=show]`.
+Text commands default to the Show preset; other modes only request the
+corresponding live mode. The optional channel flag marks the current channel as live; all
 marked channels use the speech language. The ticker language is the target for
 the optional translations below. The title appears at the top center during the show.
 This command prepares the desktop overlay, 3D duck, spoken Thoughts and a

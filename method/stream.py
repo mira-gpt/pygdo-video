@@ -12,6 +12,7 @@ from gdo.form.MethodForm import MethodForm
 from gdo.message.GDT_HTML import GDT_HTML
 from gdo.core.GDT_Container import GDT_Container
 from gdo.video.StreamAuth import require_stream_access
+from gdo.video.method.streams import stream_listing
 from gdo.video.module_video import module_video
 
 
@@ -22,8 +23,12 @@ class stream(MethodForm):
         'go_live_twitch': ('twitch.stream', 'start'),
     }
 
-    def gdo_connectors(self):
-        return 'web'
+    def is_web_player(self):
+        return self._env_server is None or self._env_server.get_connector().get_name().lower() == 'web'
+
+    def form_parameters(self):
+        if self.is_web_player():
+            yield from super().form_parameters()
 
     def gdo_needs_authentication(self):
         return False
@@ -78,6 +83,8 @@ class stream(MethodForm):
         return GDT_HTML().text('Stream change requested; check stream status for the result.')
 
     def gdo_execute(self):
+        if not self.is_web_player():
+            return stream_listing(self)
         if not require_stream_access():
             return GDT_HTML().text('Stream access denied. Check your account permissions and stream credentials.')
         return super().gdo_execute()
@@ -161,7 +168,7 @@ class stream(MethodForm):
         if getattr(self, '_env_user', None) and self._env_user.is_admin():
             settings = GDT_HTML().html(
                 f'<details><summary>{escape(self.t("video_stream_settings", ()))}</summary>'
-                f'{self.get_form().render_html()}'
+                f'<div id="studio-controls">{self.get_form().render_html()}</div>'
                 f'<p><a href="{escape(href("video", "dj"), quote=True)}">DJ settings</a></p></details>')
             return GDT_Container().vertical().add_fields(player, settings)
         return player

@@ -253,9 +253,11 @@ class LiveShowTest(unittest.IsolatedAsyncioTestCase):
 
     def test_composite_frame_turns_red(self):
         frame = Image.new('RGB', (640, 360))
+        # An empty ticker has no frame. Supply visible text without consuming live items.
         with patch('gdo.audio.meter.MicrophoneMeter.snapshot', return_value=('off', 0)), \
-                patch('gdo.audio.meter.MicrophoneMeter.transcription_snapshot', return_value='off'), \
-                patch('gdo.audio.meter.MicrophoneMeter.transcription_text_snapshot', return_value=''):
+                patch('gdo.video.MicrophoneLevel.MicTicker.snapshot', return_value=('Live', 0)), \
+                patch('gdo.video.MicrophoneLevel.MicTicker.finish'), \
+                patch('gdo.video.MicrophoneLevel.MicTicker.shown'):
             MicrophoneLevel(True).draw(frame)
         self.assertEqual(frame.getpixel((458, 326)), (255, 35, 35))
 

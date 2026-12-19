@@ -20,6 +20,7 @@ from gdo.core.GDT_Secret import GDT_Secret
 from gdo.core.GDT_String import GDT_String
 from gdo.date.GDT_Duration import GDT_Duration
 from gdo.ui.GDT_Link import GDT_Link
+from gdo.ui.GDT_Keystroke import GDT_Keystroke, install_shortcut
 from gdo.ui.GDT_Width import GDT_Width
 from gdo.ui.GDT_Height import GDT_Height
 from gdo.video.VideoConnector import VideoConnector
@@ -62,6 +63,16 @@ class module_video(GDO_Module):
 
         from gdo.base.Application import Application
         from gdo.base.GDO_ModuleVal import GDO_ModuleVal
+        if not Application.IS_HTTP and not Application.is_unit_test():
+            import subprocess
+            from gdo.base.Logger import Logger
+            try:
+                configured = await asyncio.to_thread(install_shortcut, Application.file_path('bin/pygdo.py'),
+                                                     'QUACKBACK', self.get_config_val('video_quackback_key'))
+                if not configured:
+                    Logger.warning('Quackback shortcut already occupied')
+            except (OSError, ValueError, subprocess.SubprocessError):
+                Logger.warning('Quackback shortcut unavailable')
         if Application.domain().lower().startswith('mogwai'):
             key = 'video_show_various_folder'
             saved = GDO_ModuleVal.table().get_by_vals({'mv_module': self.get_id(), 'mv_key': key})
@@ -97,6 +108,7 @@ class module_video(GDO_Module):
             GDT_Bool('video_stream_sidebar').not_null().initial('0').tooltip('tt_video_stream_sidebar'),
             GDT_Duration('video_live_buffer').not_null().units(2, with_millis=True).min(1).max(5)
             .initial('1s 500ms').tooltip('tt_video_live_buffer'),
+            GDT_Keystroke('video_quackback_key').initial('XF86Calculator').tooltip('tt_video_quackback_key'),
             GDT_Duration('video_quackback_duration').not_null().min(0).max(MAX_SECONDS)
             .initial(f'{DEFAULT_SECONDS}s').tooltip('tt_video_quackback_duration'),
             GDT_Path('video_quackback_folder').not_null().maxlen(2048).initial('quackback')
@@ -155,8 +167,22 @@ class module_video(GDO_Module):
         self.glstream_lock = asyncio.Lock()
         self.stream_presence = StreamPresence(Application.EVENTS.publish)
 
+    def gdo_hotkeys(self):
+        return ('QUACKBACK',) if self.get_config_val('video_quackback_key') else ()
+
+    async def on_quackback_key(self, key):
+        from gdo.base.Application import Application
+        if key != 'QUACKBACK' or not Application.IS_DOG or not self.gdo_hotkeys():
+            return
+        from gdo.base.Logger import Logger
+        from gdo.video.method.quackback import export_replay
+        result, _ = await export_replay(self)
+        if result != 'video_quackback_saved':
+            Logger.warning(f'Quackback: {result}')
+
     def gdo_subscribe_events(self):
         from gdo.base.Application import Application
+        Application.EVENTS.subscribe('key_down', self.on_quackback_key)
         self.subscribe('web_heartbeat', self.on_web_heartbeat)
         Application.EVENTS.add_timer_async(1, self.video_timer_tick, Application.EVENTS.FOREVER)
         Application.EVENTS.add_timer_async(2, self.commentary_tick, Application.EVENTS.FOREVER)
@@ -706,6 +732,11 @@ class module_video(GDO_Module):
             data['gls'] = stream_snapshot()
 
     def gdo_init_sidebar(self, page: 'GDT_Page'):
+        from gdo.base.Application import Application
+        user = Application.get_current_user()
+        if user and user.is_authenticated() and user.has_permission('owner'):
+            page._right_bar.add_field(
+                GDT_Link().href(self.href('studio')).text('mt_video_studio').icon('settings'))
         if self.get_config_value('video_show_various_folder'):
             page._left_bar.add_field(GDT_Link().href(self.href('archive')).text('mt_video_archive').icon('tv'))
         if self.get_config_value('video_stream_sidebar'):

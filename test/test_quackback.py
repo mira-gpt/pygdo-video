@@ -14,6 +14,20 @@ from gdo.video.method.quackback import quackback
 from gdo.video.module_video import module_video
 
 
+class QuackbackHotkeyTest(unittest.IsolatedAsyncioTestCase):
+    async def test_only_enabled_quackback_press_exports(self):
+        module = module_video()
+        with (patch.object(Application, 'IS_DOG', True),
+              patch.object(module, 'get_config_val', return_value='XF86Calculator') as cfg,
+              patch('gdo.video.method.quackback.export_replay', return_value=('video_quackback_saved', ())) as save):
+            await module.on_quackback_key('NUM_0')
+            save.assert_not_awaited()
+            await module.on_quackback_key('QUACKBACK')
+            cfg.return_value = None
+            await module.on_quackback_key('QUACKBACK')
+            save.assert_awaited_once_with(module)
+
+
 class QuackbackTest(unittest.TestCase):
     def test_buffers_only_complete_recent_segments(self):
         with tempfile.TemporaryDirectory() as temporary:

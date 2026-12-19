@@ -45,30 +45,35 @@ class quackback(Method):
         if Application.IS_HTTP or not Application.IS_DOG or not is_dog:
             return self.err('video_quackback_dog')
 
-        title = self.param_val('title')
-        module = module_video.instance()
-        stream = module.direct_stream
-        with stream.lock:
-            if not stream.active():
-                return self.err('video_direct_stream_off')
-            if not stream.replay:
-                return self.err('video_quackback_disabled')
-            if not stream.replay_export.acquire(blocking=False):
-                return self.err('video_quackback_busy')
-            duration, segments = stream.replay.snapshot()
-            if not segments:
-                stream.replay_export.release()
-                return self.err('video_quackback_empty')
+        key, args = await export_replay(module_video.instance(), self.param_val('title'))
+        if key != 'video_quackback_saved':
+            return self.err(key)
+        return self.reply(key, args)
 
-        def export():
-            try:
-                return save_clip(module.quackback_dir(), segments, title)
-            finally:
-                stream.replay_export.release()
 
-        # A cancelled request must not release the slot while FFmpeg is active.
+async def export_replay(module, title=None):
+    stream = module.direct_stream
+    with stream.lock:
+        if not stream.active():
+            return ('video_direct_stream_off', ())
+        if not stream.replay:
+            return ('video_quackback_disabled', ())
+        if not stream.replay_export.acquire(blocking=False):
+            return ('video_quackback_busy', ())
+        duration, segments = stream.replay.snapshot()
+        if not segments:
+            stream.replay_export.release()
+            return ('video_quackback_empty', ())
+
+    def export():
         try:
-            clip = await asyncio.shield(asyncio.to_thread(export))
-        except (OSError, ValueError, subprocess.SubprocessError):
-            return self.err('video_quackback_failed')
-        return self.reply('video_quackback_saved', (f'{duration:.1f}', html(str(clip))))
+            return save_clip(module.quackback_dir(), segments, title)
+        finally:
+            stream.replay_export.release()
+
+    # A cancelled request must not release the slot while FFmpeg is active.
+    try:
+        clip = await asyncio.shield(asyncio.to_thread(export))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ('video_quackback_failed', ())
+    return 'video_quackback_saved', (f'{duration:.1f}', html(str(clip)))

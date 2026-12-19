@@ -3,9 +3,35 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from gdo.video.module_video import module_video
+from gdo.video.method.studio import studio
 
 
 class VideoSidebarTest(unittest.IsolatedAsyncioTestCase):
+    def test_owner_shortcuts_independent_of_public_stream_link(self):
+        module = module_video()
+        with (patch.object(module, 'get_config_value', return_value=False),
+              patch('gdo.ui.WithIcon.t', return_value=''),
+              patch.object(module_video, 'href', side_effect=lambda method: '/' + method),
+              patch('gdo.base.Application.Application.get_current_user') as current):
+            user = current.return_value
+            for authenticated, owner in ((False, True), (True, False), (True, True)):
+                page = MagicMock()
+                user.is_authenticated.return_value = authenticated
+                user.has_permission.side_effect = lambda role: role == 'admin' or (owner and role == 'owner')
+                module.gdo_init_sidebar(page)
+                urls = [c.args[0].get_href() for c in page._right_bar.add_field.call_args_list]
+                self.assertEqual(['/studio'] if authenticated and owner else [], urls)
+                page._left_bar.add_field.assert_not_called()
+
+    def test_owner_dj_links(self):
+        method = object.__new__(studio)
+        self.assertEqual('owner', method.gdo_user_permission())
+        self.assertEqual('web', method.gdo_connectors())
+        with patch.object(studio, 'gdo_module') as module, patch('gdo.ui.WithIcon.t', return_value=''):
+            module.return_value.href.side_effect = lambda name: '/' + name
+            self.assertEqual(['/show', '/stream#studio-controls', '/dj'],
+                             [link.get_href() for link in method.gdo_execute()._fields])
+
     def test_sidebar_keeps_stream_without_overview(self):
         module = module_video()
         page = MagicMock()
