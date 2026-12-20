@@ -14,6 +14,6 @@ class studio(Method):
         video = self.gdo_module()
         return GDT_Menu().vertical().add_fields(
             GDT_Link().href(video.href('show')).text('mt_video_show'),
-            GDT_Link().href(video.href('stream') + '#studio-controls').text('link_studio_stream'),
+            GDT_Link().href(video.href('stream_menu')).text('link_studio_stream'),
             GDT_Link().href(video.href('dj')).text('link_studio_settings'),
         )

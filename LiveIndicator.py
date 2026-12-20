@@ -2,6 +2,9 @@
 from PIL import ImageDraw, ImageFont
 import time
 
+LABEL_SIZE = 13
+LABEL_MARGIN = 3
+
 
 def indicator_text(mode, recording, now, label=None):
     return '● REC' if recording and int(now / 2) % 2 else (label or mode)
@@ -14,7 +17,7 @@ class LiveIndicator:
         self.title = title
         self.recording_active = recording_active or (lambda: False)
         try:
-            self.font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 16)
+            self.font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', LABEL_SIZE)
             self.title_font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 10)
         except OSError:
             self.font = ImageFont.load_default()
@@ -30,7 +33,7 @@ class LiveIndicator:
         text = indicator_text(self.mode, self.recording_active(), time.monotonic(), self.label)
         if text == '● REC':
             color = (220, 0, 0)
-        ImageDraw.Draw(frame).text((10, 10), text, font=self.font, fill=color,
+        ImageDraw.Draw(frame).text((LABEL_MARGIN, LABEL_MARGIN), text, font=self.font, fill=color, anchor='lt',
                                    stroke_width=1, stroke_fill=(255, 255, 255))
         if self.mode == 'show' and self.title:
             draw = ImageDraw.Draw(frame)

@@ -115,6 +115,17 @@ class DesktopOverlayTest(unittest.TestCase):
         finally:
             overlay.stop()
 
+    def test_live_indicator_keeps_effect_window_visible(self):
+        overlay = DesktopOverlay(screensharing=True, window_suffix=self.suffix)
+        image = os.path.join(os.path.dirname(__file__), '..', 'img', 'itmb-logo.png')
+        overlay.live_indicator('show', 'DJ Fox', 'Demo')
+        overlay.start(os.path.abspath(image))
+        try:
+            self.assert_visibility(overlay, 'off', 'on')
+        finally:
+            overlay.stop()
+
+    @patch.object(DesktopOverlay, '_pump_indicator', new=lambda self: None)
     def test_screensharing_image_layer_shows_and_removes(self):
         overlay = DesktopOverlay(screensharing=True, window_suffix=self.suffix)
         image = os.path.join(os.path.dirname(__file__), '..', 'img', 'itmb-logo.png')
@@ -142,12 +153,13 @@ class DesktopOverlayTest(unittest.TestCase):
         finally:
             overlay.stop()
 
+    @patch.object(DesktopOverlay, '_pump_indicator', new=lambda self: None)
     def test_screensharing_drawing_appears_and_clears(self):
         overlay = DesktopOverlay(screensharing=True, window_suffix=self.suffix)
         image = os.path.join(os.path.dirname(__file__), '..', 'img', 'itmb-logo.png')
         overlay.start(os.path.abspath(image))
         try:
-            self.assertTrue(self.wait_for('IsViewable'), overlay.status())
+            self.assertTrue(self.wait_for('IsUnMapped'), overlay.status())
             overlay.draw_line(10, 10, 90, 90, '#ff0000', 1)
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
@@ -169,11 +181,13 @@ class DesktopOverlayTest(unittest.TestCase):
         finally:
             overlay.stop()
 
+    @patch.object(DesktopOverlay, '_pump_indicator', new=lambda self: None)
     def test_close_all_hides_effects_and_logo(self):
         overlay = DesktopOverlay(screensharing=True, window_suffix=self.suffix)
         image = os.path.join(os.path.dirname(__file__), '..', 'img', 'itmb-logo.png')
         overlay.start(os.path.abspath(image))
         try:
+            overlay.set_layer('overlay', True)
             self.assertTrue(self.wait_for('IsViewable'), overlay.status())
             overlay.draw_line(10, 10, 90, 90, '#ff0000', 1)
             deadline = time.monotonic() + 5

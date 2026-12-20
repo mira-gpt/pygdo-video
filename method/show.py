@@ -1,6 +1,7 @@
 from gdo.audio.language import LANGUAGES
 from gdo.audio.module_audio import module_audio
 from gdo.base.Application import Application
+from gdo.base.GDO_ModuleVal import GDO_ModuleVal
 from gdo.base.IPC import IPC
 from gdo.form.MethodForm import MethodForm
 from gdo.form.GDT_Submit import GDT_Submit
@@ -12,6 +13,14 @@ from gdo.core.GDT_User import GDT_User
 from gdo.mira.method.enabled import enabled
 from gdo.mira.GDT_MiraLiveMode import GDT_MiraLiveMode
 from gdo.mira.module_mira import module_mira
+
+
+def saved_live_mode(mira):
+    # Dog owns the transition. A long-lived web worker can still have the
+    # mode from before the last request, including when switching back.
+    row = GDO_ModuleVal.table().get_by_id(mira.get_id(), 'mira_livemode')
+    mode = row.gdo_val('mv_val') if row else None
+    return mode if mode in GDT_MiraLiveMode.MODES else mira.cfg_mira_livemode()
 
 
 class show(MethodForm):
@@ -41,7 +50,7 @@ class show(MethodForm):
                 'ticker': mira.get_config_val('mira_ticker_baselang'),
                 'host': mira.get_config_val('mira_show_host'),
                 'title': mira.get_config_val('mira_show_title'),
-                'live_mode': mira.cfg_mira_livemode(),
+                'live_mode': saved_live_mode(mira),
             }
             form.href(self.href()).text('live_show_help')
             for field in fields:
@@ -88,7 +97,7 @@ class show(MethodForm):
         await mira.save_config_val('mira_ticker_baselang', ticker)
         await mira.save_config_val('mira_show_host', host.get_id())
         await mira.save_config_val('mira_show_title', self.param_val('title'))
-        if web and not preset and mode == mira.cfg_mira_livemode():
+        if web and not preset and mode == saved_live_mode(mira):
             return self.reply('live_show_saved')
         args = ('video.ipc_liveshow', [mode, '1' if preset else '0'])
         if Application.db().is_in_transaction():

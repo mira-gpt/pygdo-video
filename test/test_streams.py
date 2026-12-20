@@ -32,7 +32,7 @@ class StreamsTest(unittest.TestCase):
                 method._env_server.get_connector.return_value.get_name.return_value = name
                 Application.EVENTS.subscribe_once('video_stream_sources', lambda sources: sources.update(
                     Twitch='https://twitch.tv/demo', HLS='https://example.org/private'))
-                with patch.object(method, 'get_form', side_effect=AssertionError), patch.object(method, 'reply') as reply:
+                with patch.object(method, 'reply') as reply:
                     self.assertTrue(method.allows_connector())
                     self.assertEqual({}, method.parameters())
                     method.gdo_execute()

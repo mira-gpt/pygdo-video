@@ -230,8 +230,8 @@ class DirectStreamTest(unittest.TestCase):
             DirectStream.command(':0', 'speaker', 'mic', Path('/tmp/example'))
 
     def test_stream_controls_are_admin_only_and_queue_to_dog(self):
-        from gdo.video.method.stream import stream
-        method = stream()
+        from gdo.video.method.stream_menu import stream_menu
+        method = stream_menu()
         method._env_user = MagicMock()
         method._env_user.is_admin.return_value = True
         method._env_user.has_permission.return_value = False
@@ -239,7 +239,7 @@ class DirectStreamTest(unittest.TestCase):
         method.gdo_create_form(form)
         self.assertEqual(2, len(form.actions().add_fields.call_args.args))
         form.actions().add_field.assert_not_called()
-        with patch('gdo.video.method.stream.IPC.send_to_dog') as send, patch.object(Application, 'db') as db:
+        with patch('gdo.video.method.stream_menu.IPC.send_to_dog') as send, patch.object(Application, 'db') as db:
             db.return_value.is_in_transaction.return_value = False
             method.enable_stream()
             send.assert_called_once_with('video.stream_control', ['1'])
@@ -250,20 +250,20 @@ class DirectStreamTest(unittest.TestCase):
         form = MagicMock()
         method.gdo_create_form(form)
         form.add_field.assert_not_called()
-        with patch.object(method, 'err', return_value=None), patch('gdo.video.method.stream.IPC.send_to_dog') as send:
+        with patch.object(method, 'err', return_value=None), patch('gdo.video.method.stream_menu.IPC.send_to_dog') as send:
             method.enable_stream()
             send.assert_not_called()
 
     def test_disable_stream_stops_twitch_for_owner_only_after_commit(self):
-        from gdo.video.method.stream import stream
-        method = stream()
+        from gdo.video.method.stream_menu import stream_menu
+        method = stream_menu()
         user = method._env_user = MagicMock()
         user.is_admin.return_value = user.is_authenticated.return_value = True
         user.has_permission.side_effect = lambda role: role == 'owner'
-        with (patch('gdo.video.method.stream.module_enabled', return_value=True) as enabled,
+        with (patch('gdo.video.method.stream_menu.module_enabled', return_value=True) as enabled,
               patch.object(Application, 'db') as db,
               patch.object(Application, 'defer_after_commit') as defer,
-              patch('gdo.video.method.stream.IPC.send_to_dog') as send):
+              patch('gdo.video.method.stream_menu.IPC.send_to_dog') as send):
             db.return_value.is_in_transaction.return_value = True
             method.disable_stream()
             send.assert_not_called()
@@ -286,16 +286,16 @@ class DirectStreamTest(unittest.TestCase):
 
     def test_studio_buttons(self):
         from gdo.form.GDT_Form import GDT_Form
-        from gdo.video.method.stream import stream
-        method = stream()
+        from gdo.video.method.stream_menu import stream_menu
+        method = stream_menu()
         method.t = lambda key, args: key
         user = method._env_user = MagicMock()
         user.is_authenticated.return_value = user.is_admin.return_value = True
         user.has_permission.side_effect = lambda role: role == 'owner'
-        with (patch('gdo.video.method.stream.module_enabled', return_value=True) as enabled,
+        with (patch('gdo.video.method.stream_menu.module_enabled', return_value=True) as enabled,
               patch.object(Application, 'db') as db,
               patch.object(Application, 'defer_after_commit') as defer,
-              patch('gdo.video.method.stream.IPC.send_to_dog') as send,
+              patch('gdo.video.method.stream_menu.IPC.send_to_dog') as send,
               patch.object(method, 'err')):
             form = GDT_Form()
             method.gdo_create_form(form)
@@ -328,7 +328,30 @@ class DirectStreamTest(unittest.TestCase):
             send.assert_not_called()
             defer.assert_not_called()
 
-    def test_stream_control_form_and_dj_link_are_collapsed_for_admins_only(self):
+    def test_stream_menu_only_processes_post_after_access_check(self):
+        from gdo.video.method.stream_menu import stream_menu
+        method = stream_menu()
+        self.assertEqual('admin', method.gdo_user_permission())
+        self.assertEqual('web', method.gdo_connectors())
+        self.assertTrue(method.gdo_needs_authentication())
+        with (patch('gdo.video.method.stream_menu.require_stream_access') as guard,
+              patch.object(Application, 'get_request_method', return_value='GET') as verb,
+              patch.object(method, 'render_page') as render,
+              patch.object(method, 'err') as err,
+              patch('gdo.form.MethodForm.MethodForm.gdo_execute') as submit):
+            method.gdo_execute()
+            render.assert_called_once()
+            submit.assert_not_called()
+            verb.return_value = 'POST'
+            guard.return_value = False
+            method.gdo_execute()
+            err.assert_called_once()
+            submit.assert_not_called()
+            guard.return_value = True
+            method.gdo_execute()
+            submit.assert_called_once()
+
+    def test_stream_menu_link_is_visible_for_admins_only(self):
         from gdo.video.method.stream import stream
         method = stream()
         method.t = lambda key, args: key
@@ -336,20 +359,17 @@ class DirectStreamTest(unittest.TestCase):
         config = MagicMock()
         config.www_path.return_value = '/hls.js'
         config.get_config_value.side_effect = {'video_webrtc': False, 'video_live_buffer': 1.5, 'video_show_ws_chat': False}.__getitem__
-        form = MagicMock()
-        form.render_html.return_value = '<form>Enable stream, Disable stream</form>'
         with (patch('gdo.video.method.stream.module_video.instance', return_value=config),
-              patch.object(method, 'get_form', return_value=form),
+              patch('gdo.ui.WithIcon.t', return_value=''),
               patch('gdo.video.method.stream.href', side_effect=lambda _module, name, *_args: '/' + name)):
             method._env_user.is_admin.return_value = True
-            admin = method.render_page().render_html()
-            self.assertIn('<details><summary>video_stream_settings</summary><div id="studio-controls"><form>', admin)
-            self.assertIn('DJ settings</a></p></details>', admin)
+            admin = method.render_page()
+            self.assertEqual('/stream_menu', admin._fields[-1].get_href())
+            self.assertNotIn('<form', admin._fields[0].render_html())
             method._env_user.is_admin.return_value = False
             viewer = method.render_page().render_html()
-            self.assertNotIn('video_stream_settings', viewer)
-            self.assertNotIn('studio-controls', viewer)
-            self.assertNotIn('DJ settings', viewer)
+            self.assertNotIn('stream_menu', viewer)
+            self.assertNotIn('<form', viewer)
 
     def test_assets_require_active_exact_run_and_safe_name(self):
         with tempfile.TemporaryDirectory() as temporary:

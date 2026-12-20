@@ -3,12 +3,9 @@ import json
 import secrets
 
 from gdo.base.Application import Application
-from gdo.base.IPC import IPC
+from gdo.base.Method import Method
 from gdo.base.Util import module_enabled
 from gdo.base.util.href import href
-from gdo.form.GDT_CSRF import GDT_CSRF
-from gdo.form.GDT_Submit import GDT_Submit
-from gdo.form.MethodForm import MethodForm
 from gdo.message.GDT_HTML import GDT_HTML
 from gdo.core.GDT_Container import GDT_Container
 from gdo.video.StreamAuth import require_stream_access
@@ -16,78 +13,19 @@ from gdo.video.method.streams import stream_listing
 from gdo.video.module_video import module_video
 
 
-class stream(MethodForm):
-    STUDIO_ACTIONS = {
-        'start_recording': ('video.ipc_record', 'start'),
-        'stop_recording': ('video.ipc_record', 'stop'),
-        'go_live_twitch': ('twitch.stream', 'start'),
-    }
-
+class stream(Method):
     def is_web_player(self):
         return self._env_server is None or self._env_server.get_connector().get_name().lower() == 'web'
 
-    def form_parameters(self):
-        if self.is_web_player():
-            yield from super().form_parameters()
-
     def gdo_needs_authentication(self):
         return False
-
-    def gdo_create_form(self, form):
-        if getattr(self, '_env_user', None) and self._env_user.is_admin():
-            form.add_field(GDT_CSRF())
-            form.actions().add_fields(
-                GDT_Submit('enable_stream').text_raw('Enable stream').calling(self.enable_stream),
-                GDT_Submit('disable_stream').text_raw('Disable stream').calling(self.disable_stream),
-            )
-            for name in self.STUDIO_ACTIONS:
-                if self.can_control_studio(name):
-                    form.actions().add_field(GDT_Submit(name).text('video_' + name).calling(
-                        lambda action=name: self.queue_studio(action)))
-
-    def can_control_studio(self, name):
-        user = getattr(self, '_env_user', None)
-        return (name in self.STUDIO_ACTIONS and user and user.is_authenticated()
-                and user.is_admin() and user.has_permission('owner')
-                and (name != 'go_live_twitch' or module_enabled('twitch')))
-
-    def queue_studio(self, name):
-        if not self.can_control_studio(name):
-            return self.err('err_permission', ('owner',))
-        self.queue_event(*self.STUDIO_ACTIONS[name])
-        return GDT_HTML().text(self.t('video_studio_requested', (self.t('video_' + name, ()),)))
-
-    @staticmethod
-    def queue_event(event, action):
-        if Application.db().is_in_transaction():
-            Application.defer_after_commit(IPC.send_to_dog, event, [action])
-        else:
-            IPC.send_to_dog(event, [action])
-
-    def enable_stream(self):
-        return self.queue_control(True)
-
-    def disable_stream(self):
-        return self.queue_control(False)
-
-    def queue_control(self, enabled):
-        if not getattr(self, '_env_user', None) or not self._env_user.is_admin():
-            return self.err('err_permission', ('admin',))
-        if not enabled and self.can_control_studio('go_live_twitch'):
-            try:
-                self.queue_event('twitch.stream', 'stop')
-            finally:
-                self.queue_event('video.stream_control', '0')
-            return GDT_HTML().text('Stream and Twitch shutdown requested; check both statuses.')
-        self.queue_event('video.stream_control', '1' if enabled else '0')
-        return GDT_HTML().text('Stream change requested; check stream status for the result.')
 
     def gdo_execute(self):
         if not self.is_web_player():
             return stream_listing(self)
         if not require_stream_access():
             return GDT_HTML().text('Stream access denied. Check your account permissions and stream credentials.')
-        return super().gdo_execute()
+        return self.render_page()
 
     def render_sources(self, rtc_enabled):
         # Synchronous providers supply public HTTPS destinations, never markup.
@@ -166,11 +104,9 @@ class stream(MethodForm):
             'hlsButton.setAttribute("aria-pressed","false");video.removeAttribute("src");video.load();});'
             '})();</script>' + self.render_chat())
         if getattr(self, '_env_user', None) and self._env_user.is_admin():
-            settings = GDT_HTML().html(
-                f'<details><summary>{escape(self.t("video_stream_settings", ()))}</summary>'
-                f'<div id="studio-controls">{self.get_form().render_html()}</div>'
-                f'<p><a href="{escape(href("video", "dj"), quote=True)}">DJ settings</a></p></details>')
-            return GDT_Container().vertical().add_fields(player, settings)
+            from gdo.ui.GDT_Link import GDT_Link
+            link = GDT_Link().href(href('video', 'stream_menu')).text('link_studio_stream')
+            return GDT_Container().vertical().add_fields(player, link)
         return player
 
     def render_chat(self):

@@ -29,7 +29,7 @@ class VideoSidebarTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual('web', method.gdo_connectors())
         with patch.object(studio, 'gdo_module') as module, patch('gdo.ui.WithIcon.t', return_value=''):
             module.return_value.href.side_effect = lambda name: '/' + name
-            self.assertEqual(['/show', '/stream#studio-controls', '/dj'],
+            self.assertEqual(['/show', '/stream_menu', '/dj'],
                              [link.get_href() for link in method.gdo_execute()._fields])
 
     def test_sidebar_keeps_stream_without_overview(self):

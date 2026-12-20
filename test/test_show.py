@@ -48,6 +48,7 @@ class ShowTest(GDOTestCase):
         method.reply = MagicMock()
         method.err = MagicMock()
         with (patch.object(Application, 'IS_HTTP', True),
+              patch('gdo.video.method.show.GDO_ModuleVal.table') as table,
               patch('gdo.video.method.show.module_audio.instance') as audio,
               patch('gdo.video.method.show.module_mira.instance') as mira,
               patch('gdo.video.method.show.GDO_Channel.with_setting', return_value=[]),
@@ -57,6 +58,8 @@ class ShowTest(GDOTestCase):
             audio.return_value.save_config_val = AsyncMock()
             mira.return_value.save_config_val = AsyncMock()
             mira.return_value.cfg_mira_livemode.return_value = 'show'
+            row = table.return_value.get_by_id.return_value
+            row.gdo_val.return_value = 'show'
             await method.form_submitted()
             send.assert_not_called()
             await method.start_show()
@@ -66,6 +69,11 @@ class ShowTest(GDOTestCase):
             method.err.assert_called_once_with('live_show_select_show')
             await method.form_submitted()
             send.assert_called_with('video.ipc_liveshow', ['work', '0'])
+            # Dog switched to work, but this web process still sees show.
+            row.gdo_val.return_value = 'work'
+            values['live_mode'] = 'show'
+            await method.form_submitted()
+            send.assert_called_with('video.ipc_liveshow', ['show', '0'])
 
     async def test_channel_option_requires_a_channel(self):
         method = show()
@@ -100,11 +108,15 @@ class ShowTest(GDOTestCase):
         defer.assert_called_once()
 
     def test_title_is_drawn_only_in_show_mode(self):
-        from PIL import Image
+        from PIL import Image, ImageChops
         with patch('gdo.audio.meter.MicrophoneMeter.snapshot', return_value=('off', 0)):
             show_frame = Image.new('RGB', (640, 360), 'grey')
             work_frame = show_frame.copy()
+            background = work_frame.copy()
             LiveIndicator('show', label='Giz', title='Contest').draw(show_frame)
             LiveIndicator('work', label='Giz', title='Contest').draw(work_frame)
+        left, top, _, bottom = ImageChops.difference(background, show_frame).crop((0, 0, 140, 35)).getbbox()
+        self.assertLessEqual(max(left, top), 4)
+        self.assertLessEqual(bottom, 18)
         self.assertNotEqual(show_frame.crop((200, 0, 440, 35)).tobytes(),
                             work_frame.crop((200, 0, 440, 35)).tobytes())

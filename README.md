@@ -83,8 +83,10 @@ the microphone; viewers share one-second HLS segments in an eight-segment
 playlist. `video_live_buffer` sets how far behind live the hls.js player aims
 to play (default `1s 500ms`, range `1s`–`5s`). Lower values may cause stalls;
 reload the viewer page to use a new value. Native HLS and VLC use their own buffering. It is intended for
-only one or two viewers, not a scalable streaming service. Start and stop are
-owner-only; opening a viewer never starts capture. The capture includes private
+only one or two viewers, not a scalable streaming service. Admins can start and
+stop the stream on `video.stream_menu`, linked from the player and from
+**DJ → Stream & recording**. Recording and Twitch controls additionally require
+owner permission. Opening either page never starts capture. The capture includes private
 windows and audio: obtain participant consent and check the screen first.
 
 Experimental WebRTC is off by default (`video_webrtc`). To test with **synthetic

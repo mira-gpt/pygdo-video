@@ -22,7 +22,7 @@ from LayerStack import LayerStack, PERSISTENT_LAYERS
 from DrawingProtocol import MAX_LINES, finger_lines, validate_line
 from DuckFrame import SIDE as DUCK_FRAME_SIDE, decode_frame
 from MediaTransition import media_transition
-from LiveIndicator import indicator_text
+from LiveIndicator import LABEL_MARGIN, LABEL_SIZE, indicator_text
 from CRTOff import crt_state
 from TranscriptFade import mic_ticker_content
 from MicTicker import TickerScroll
@@ -208,8 +208,8 @@ def main(image_path, screensharing=False, window_suffix='', geometry=None):
             if key == 'live_indicator':
                 context.save()
                 context.select_font_face('Sans', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-                context.set_font_size(16)
-                context.move_to(10, 25)
+                context.set_font_size(LABEL_SIZE)
+                context.move_to(LABEL_MARGIN, LABEL_MARGIN + LABEL_SIZE - 3)
                 label = indicator_text(layer['mode'], layer.get('recording', False), time.monotonic(), layer.get('label'))
                 context.text_path(label)
                 context.set_source_rgb(1, 1, 1)
