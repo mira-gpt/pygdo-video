@@ -1,4 +1,5 @@
 """Follow only new assistant commentary in one explicitly configured log."""
+import hashlib
 import json
 import os
 import re
@@ -98,9 +99,42 @@ class CommentaryFollower(Thread):
         self.stop_event = threading.Event()
         self.ready = threading.Event()
         self.name = 'video-commentary-follower'
+        self.show_listener = None
+        self.show_turn = None
+
+    def follow_line(self, line):
+        text = commentary(line)
+        if text:
+            self.accept_commentary(text)
+        listener = self.show_listener
+        if not listener or self.mode != 'show':
+            self.show_turn = None
+            return
+        try:
+            event = json.loads(line)
+            payload = event.get('payload', {})
+            if event.get('type') == 'event_msg' and payload.get('type') in (
+                    'task_started', 'task_complete', 'turn_aborted'):
+                self.show_turn = None
+            if event.get('type') != 'response_item' or payload.get('type') != 'message':
+                return
+            if payload.get('role') == 'user':
+                self.show_turn = None
+                parts = payload.get('content', [])
+                if len(parts) == 1 and parts[0].get('type') == 'input_text':
+                    # Never forward user text from the shared event stream.
+                    digest = hashlib.sha256(parts[0]['text'].encode()).hexdigest()
+                    self.show_turn = listener.claim(digest)
+            elif text and payload.get('phase') == 'commentary' and self.show_turn:
+                listener.publish(self.show_turn, commentary_pair(text)[0])
+        except Exception:
+            # An optional web sink must never take down the video overlay.
+            self.show_turn = None
 
     def set_mode(self, mode):
         with self.mode_lock:
+            if mode != self.mode:
+                self.show_turn = None
             if mode != self.mode and 'stream' in (mode, self.mode):
                 CommentaryTicker.clear()
                 self.speech_queue.clear()
@@ -204,6 +238,7 @@ class CommentaryFollower(Thread):
             try:
                 with open(self.path, 'rb') as stream:
                     stream.seek(0, os.SEEK_END)
+                    self.show_turn = None
                     self.ready.set()
                     pending, oversized = b'', False
                     while not self.stop_event.is_set():
@@ -220,8 +255,10 @@ class CommentaryFollower(Thread):
                                 if len(pending) > MAX_LINE:
                                     pending, oversized = b'', True
                             if part.endswith(b'\n'):
-                                if not oversized and (text := commentary(pending)):
-                                    self.accept_commentary(text)
+                                if oversized:
+                                    self.show_turn = None
+                                else:
+                                    self.follow_line(pending)
                                 pending, oversized = b'', False
             except OSError:
                 self.stop_event.wait(2)

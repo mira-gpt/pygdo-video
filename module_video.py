@@ -292,6 +292,8 @@ class module_video(GDO_Module):
             new_worker = False
         if worker:
             worker.set_mode(mode)
+            worker.show_listener = (getattr(mira, 'show_listener', None)
+                                    if mode == 'show' and self.get_config_value('video_thoughts_overlay') else None)
             audio = ModuleLoader.instance().get_module('audio')
             enabled = bool(audio and audio.is_enabled() and
                            (mode == 'stream' or (self.get_config_value('video_thoughts_overlay') and
