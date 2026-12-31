@@ -4,6 +4,7 @@ import json
 import os
 import re
 import threading
+import time
 import textwrap
 from collections import deque
 
@@ -101,6 +102,7 @@ class CommentaryFollower(Thread):
         self.name = 'video-commentary-follower'
         self.show_listener = None
         self.show_turn = None
+        self.show_channel = None
 
     def follow_line(self, line):
         text = commentary(line)
@@ -122,9 +124,11 @@ class CommentaryFollower(Thread):
                 self.show_turn = None
                 parts = payload.get('content', [])
                 if len(parts) == 1 and parts[0].get('type') == 'input_text':
-                    # Never forward user text from the shared event stream.
-                    digest = hashlib.sha256(parts[0]['text'].encode()).hexdigest()
+                    prompt = parts[0]['text']
+                    digest = hashlib.sha256(prompt.encode()).hexdigest()
                     self.show_turn = listener.claim(digest)
+                    if not self.show_turn and self.show_channel:
+                        self.show_turn = listener.direct(self.show_channel, prompt)
             elif text and payload.get('phase') == 'commentary' and self.show_turn:
                 listener.publish(self.show_turn, commentary_pair(text)[0])
         except Exception:
@@ -135,6 +139,7 @@ class CommentaryFollower(Thread):
         with self.mode_lock:
             if mode != self.mode:
                 self.show_turn = None
+                self.show_channel = None
             if mode != self.mode and 'stream' in (mode, self.mode):
                 CommentaryTicker.clear()
                 self.speech_queue.clear()
@@ -239,9 +244,17 @@ class CommentaryFollower(Thread):
                 with open(self.path, 'rb') as stream:
                     stream.seek(0, os.SEEK_END)
                     self.show_turn = None
+                    self.show_channel = None
+                    next_heartbeat = 0
                     self.ready.set()
                     pending, oversized = b'', False
                     while not self.stop_event.is_set():
+                        if self.show_listener and self.mode == 'show' and time.monotonic() >= next_heartbeat:
+                            next_heartbeat = time.monotonic() + 4
+                            try:
+                                self.show_channel = self.show_listener.heartbeat(self.show_channel)
+                            except Exception:
+                                self.show_channel = self.show_turn = None
                         chunk = stream.read(65536)
                         if not chunk:
                             current = os.stat(self.path)

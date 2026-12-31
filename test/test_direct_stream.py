@@ -25,6 +25,8 @@ class DirectStreamTest(unittest.TestCase):
     def setUp(self):
         Application.mode(Mode.render_cli)
         self.enterContext(patch.object(Application, 'EVENTS', Events(), create=True))
+        loader = self.enterContext(patch.object(Application, 'LOADER', create=True))
+        loader.get_module.return_value = None
 
     def test_stream_source_event_per_render(self):
         from gdo.video.method.stream import stream
@@ -39,6 +41,17 @@ class DirectStreamTest(unittest.TestCase):
         self.assertNotIn('javascript:', html)
         self.assertIn('id="live-rtc"', html)
         self.assertIn('disabled>Twitch', stream().render_sources(False))
+
+    def test_radio_button_requires_radio_module(self):
+        from gdo.video.method.stream import stream
+        with patch('gdo.video.method.stream.module_enabled') as enabled, \
+                patch('gdo.video.method.stream.href', return_value='/radio.stream.html') as url:
+            enabled.return_value = False
+            self.assertNotIn('>Radio</a>', stream().render_sources(False))
+            enabled.return_value = True
+            self.assertIn('<a href="/radio.stream.html">Radio</a>', stream().render_sources(False))
+            enabled.assert_called_with('radio')
+            url.assert_called_once_with('radio', 'stream')
 
     def test_rtc_checks_access_before_contacting_relay(self):
         from gdo.video.method.stream_rtc import stream_rtc
@@ -358,7 +371,7 @@ class DirectStreamTest(unittest.TestCase):
         method._env_user = MagicMock()
         config = MagicMock()
         config.www_path.return_value = '/hls.js'
-        config.get_config_value.side_effect = {'video_webrtc': False, 'video_live_buffer': 1.5, 'video_show_ws_chat': False}.__getitem__
+        config.get_config_value.side_effect = {'video_webrtc': False, 'video_live_buffer': 1.5, 'video_show_ws_chat': False, 'video_show_various_folder': False}.__getitem__
         with (patch('gdo.video.method.stream.module_video.instance', return_value=config),
               patch('gdo.ui.WithIcon.t', return_value=''),
               patch('gdo.video.method.stream.href', side_effect=lambda _module, name, *_args: '/' + name)):
@@ -458,7 +471,7 @@ class DirectStreamTest(unittest.TestCase):
 
         module = MagicMock()
         module.www_path.return_value = '/hls.js'
-        module.get_config_value.side_effect = {'video_webrtc': False, 'video_live_buffer': 2.25, 'video_show_ws_chat': False}.__getitem__
+        module.get_config_value.side_effect = {'video_webrtc': False, 'video_live_buffer': 2.25, 'video_show_ws_chat': False, 'video_show_various_folder': False}.__getitem__
         with patch('gdo.video.method.stream.module_video.instance', return_value=module), \
              patch('gdo.video.method.stream.href', side_effect=lambda _module, method, *_args: '/' + method):
             html = stream().render_page().render_html()

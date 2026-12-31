@@ -15,7 +15,8 @@ class VideoArchiveTest(TestCase):
         mode.start()
         self.addCleanup(mode.stop)
 
-    def test_sidebar_has_archive_link_only_when_enabled(self):
+    def test_archive_link_only_on_stream_when_enabled(self):
+        from gdo.video.method.stream import stream
         video = module_video()
         with patch('gdo.video.module_video.GDT_Permission'):
             field = video.config_column('video_show_various_folder')
@@ -25,11 +26,16 @@ class VideoArchiveTest(TestCase):
             with patch.object(video, 'get_config_value', side_effect=lambda key: enabled and key == field.get_name()), \
                  patch.object(video, 'href', return_value='/video.archive.html') as href:
                 video.gdo_init_sidebar(page)
-            if enabled:
-                href.assert_called_once_with('archive')
-                page._left_bar.add_field.assert_called_once()
-            else:
-                page._left_bar.add_field.assert_not_called()
+            href.assert_not_called()
+            page._left_bar.add_field.assert_not_called()
+            with patch.object(Application, 'publish_event'), \
+                 patch('gdo.video.method.stream.module_enabled', return_value=False), \
+                 patch('gdo.video.method.stream.t', return_value='Video Archive'), \
+                 patch('gdo.video.method.stream.href', return_value='/video.archive.html') as url:
+                html = stream().render_sources(False, enabled)
+                self.assertEqual(int(enabled), html.count('<a href="/video.archive.html">Video Archive</a>'))
+                if enabled:
+                    url.assert_called_once_with('video', 'archive')
 
     def test_archive_lists_only_public_video_files_and_escapes_links(self):
         with TemporaryDirectory() as folder:
@@ -70,6 +76,7 @@ class VideoArchiveInstallTest(IsolatedAsyncioTestCase):
             with self.subTest(domain=domain, seed=seed):
                 video = module_video()
                 with (patch.object(Application, 'domain', return_value=domain),
+                      patch.object(Application, 'is_unit_test', return_value=True),
                       patch('gdo.video.module_video.GDO_Server.get_by_connector'),
                       patch('gdo.base.GDO_ModuleVal.GDO_ModuleVal.table') as table,
                       patch.object(video, 'get_id', return_value='7'),

@@ -292,8 +292,7 @@ class module_video(GDO_Module):
             new_worker = False
         if worker:
             worker.set_mode(mode)
-            worker.show_listener = (getattr(mira, 'show_listener', None)
-                                    if mode == 'show' and self.get_config_value('video_thoughts_overlay') else None)
+            worker.show_listener = getattr(mira, 'show_listener', None) if mode == 'show' else None
             audio = ModuleLoader.instance().get_module('audio')
             enabled = bool(audio and audio.is_enabled() and
                            (mode == 'stream' or (self.get_config_value('video_thoughts_overlay') and
@@ -739,8 +738,6 @@ class module_video(GDO_Module):
         if user and user.is_authenticated() and user.has_permission('owner'):
             page._right_bar.add_field(
                 GDT_Link().href(self.href('studio')).text('mt_video_studio').icon('settings'))
-        if self.get_config_value('video_show_various_folder'):
-            page._left_bar.add_field(GDT_Link().href(self.href('archive')).text('mt_video_archive').icon('tv'))
         if self.get_config_value('video_stream_sidebar'):
             from gdo.video.StreamPresence import StreamPresence
             viewers = StreamPresence.viewer_count()

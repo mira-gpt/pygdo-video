@@ -4,6 +4,7 @@ import secrets
 
 from gdo.base.Application import Application
 from gdo.base.Method import Method
+from gdo.base.Trans import t
 from gdo.base.Util import module_enabled
 from gdo.base.util.href import href
 from gdo.message.GDT_HTML import GDT_HTML
@@ -27,7 +28,7 @@ class stream(Method):
             return GDT_HTML().text('Stream access denied. Check your account permissions and stream credentials.')
         return self.render_page()
 
-    def render_sources(self, rtc_enabled):
+    def render_sources(self, rtc_enabled, archive_enabled=False):
         # Synchronous providers supply public HTTPS destinations, never markup.
         sources = dict.fromkeys(('WebRTC', 'Twitch', 'Discord', 'HLS', 'YouTube'))
         Application.publish_event('video_stream_sources', sources)
@@ -46,6 +47,12 @@ class stream(Method):
                                 f'{escape(label)} ↗</a>')
             else:
                 controls.append(f'<button type="button" disabled>{escape(label)}</button>')
+        if module_enabled('radio'):
+            radio_url = escape(href('radio', 'stream'), quote=True)
+            controls.append(f'<a href="{radio_url}">Radio</a>')
+        if archive_enabled:
+            archive_url = escape(href('video', 'archive'), quote=True)
+            controls.append(f'<a href="{archive_url}">{escape(t("mt_video_archive"))}</a>')
         if 'Twitch' in statuses:
             controls.append(f'<span>Twitch: <span data-twitch-live>{escape(statuses["Twitch"])}</span></span>')
         return ('<div class="stream-sources" role="group" aria-label="GLStream">'
@@ -73,7 +80,7 @@ class stream(Method):
             'border-radius:.4rem;background:transparent;color:inherit;text-decoration:none}'
             '.stream-sources :disabled{opacity:.5}.stream-sources [aria-pressed=true]{background:#126047;color:white}'
             '.stream-sources :is(a,button:enabled):hover{text-decoration:underline;cursor:pointer}</style>'
-            f'{self.render_sources(rtc_enabled)}'
+            f'{self.render_sources(rtc_enabled, mod.get_config_value("video_show_various_folder"))}'
             '<video id="gdo-live-stream" controls preload="none" playsinline '
             'style="display:block;width:100%;height:auto;max-height:max(1px,calc(100vh - 18rem));object-fit:contain"></video>'
             f'<p><a href="{playlist}">Open the HLS stream</a> in an HLS-capable player such as VLC.</p>'
